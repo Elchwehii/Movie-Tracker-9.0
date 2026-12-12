@@ -114,6 +114,31 @@ header .gear{width:44px;height:44px;font-size:20px;display:flex;align-items:cent
 <script>
 const $=s=>document.querySelector(s),pad=n=>String(n).padStart(2,"0");
 const S=(k,v)=>{try{return v===undefined?JSON.parse(localStorage.getItem(k)):localStorage.setItem(k,JSON.stringify(v))}catch(e){return null}};
+/* ---- perf overlay: shown only with ?perf=1 ---- */
+const PFON=/[?&]perf=1(?:&|$)/.test(location.search),U12=12,U30=30;
+const PF={fp:0,r12:0,full:0,req:0,after:0};
+const idle=(fn,ms)=>{if(window.requestIdleCallback)return requestIdleCallback(fn,{timeout:ms||2000});return setTimeout(fn,Math.min(ms||2000,1200))};
+const pfFmt=v=>v?Math.round(v)+" ms":"—";
+function pfUpd(){if(!PFON)return;let e=document.getElementById("pf");
+ if(!e){e=document.createElement("div");e.id="pf";e.style.cssText="position:fixed;left:8px;bottom:72px;z-index:99999;padding:7px 9px;border-radius:10px;background:rgba(6,8,16,.84);color:#8fe3ff;font:11px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre;pointer-events:none";document.body.appendChild(e)}
+ const box=document.querySelector("#ul")||document.querySelector("#list"),n=box?box.querySelectorAll(".row").length:0;
+ e.textContent="perf "+location.hash+"\nfirst paint "+pfFmt(PF.fp)+"\n12 rows     "+pfFmt(PF.r12)+"\nfull list   "+pfFmt(PF.full)+"\nrows        "+n+"\nrequests    "+PF.req+"\nafter paint "+PF.after}
+function pfReq(){PF.req++;if(PF.fp)PF.after++;pfUpd()}
+function pfScan(){if(!PFON)return;const ul=document.querySelector("#ul"),box=ul||document.querySelector("#list");
+ if(!box){pfUpd();return}const n=box.querySelectorAll(".row").length,now=performance.now();
+ if(!PF.r12&&n>=12)PF.r12=now;
+ const total=ul?upFiltered().length:LIBL.length,done=ul?(!!AL.up&&!AL.loading&&n>=Math.min(total,AL.show||0)):(LIBI>=LIBL.length);
+ if(!PF.full&&n>0&&done)PF.full=now;pfUpd()}
+/* ---- region dates: at most 6 in flight ---- */
+const RDMAX=6,RDQ=[];let RDA=0;
+const rdSlot=()=>{if(RDA<RDMAX){RDA++;return Promise.resolve()}return new Promise(r=>RDQ.push(r))};
+const rdFree=()=>{RDA--;const n=RDQ.shift();if(n)n()};
+async function rdOneQ(o){await rdSlot();try{return await rdOne(o)}finally{rdFree()}}
+const rdAll=l=>Promise.all((l||[]).map(rdOneQ));
+/* ---- warm open: past its TTL, refresh one item at a time when the browser is idle ---- */
+const WRQ=[];let WRUN=0;
+function wrNext(){if(WRUN)return;const f=WRQ.shift();if(!f){WRUN=0;return}WRUN=1;idle(()=>{Promise.resolve().then(f).catch(()=>{}).finally(()=>{WRUN=0;wrNext()})},1200)}
+function warmRefresh(ck,u,h,nc,path,c){if(REV.has(ck))return;REV.set(ck,1);WRQ.push(()=>net(u,h,ck,nc,path).then(d=>{if(JSON.stringify(d)!==JSON.stringify(c.d))CHG=1}).catch(()=>{STALE=1}).finally(()=>{REV.delete(ck);if(!REV.size&&CHG){CHG=0;clearTimeout(CT);CT=setTimeout(onFresh,300)}}));wrNext()}
 const UN={M:"MCU",P:"Sony Spider-Man",X:"Fox X-Men",N:"Netflix",T:"Other TV",O:"Other films"};
 /* date|F=film S=series|universe|phase|title  (date may be YYYY-MM-DD, YYYY-MM or YYYY) */
 const D=`2008-05-02|F|M|1|Iron Man
@@ -360,7 +385,7 @@ let LIBL=[],LIBI=0,LIO=null,QT;
 function list(){const h=$("#list");if(!h)return;const q=F.q.toLowerCase();LIBL=items.filter(i=>!isUp(i)&&(!F.t||i.t==F.t)&&(!F.u||i.u==F.u)&&(!F.p||i.p==+F.p)&&i.n.toLowerCase().includes(q)).sort(ORD=="story"?byStory:byRel);
  if(LIO)LIO.disconnect();h.innerHTML="";h._k=h._t=null;LIBI=0;if(!LIBL.length){h.innerHTML='<div class="empty">Nothing found.</div>';return}libMore(h,40)}
 function libMore(h,n){fillGroups(h,LIBL,LIBI,LIBI+n,row);LIBI=Math.min(LIBL.length,LIBI+n);
- if(LIBI<LIBL.length){h.insertAdjacentHTML("beforeend",'<div class="sent"></div>');if(LIO)LIO.disconnect();LIO=new IntersectionObserver(es=>{if(es[0].isIntersecting)libMore(h,40)},{rootMargin:"700px"});LIO.observe(h.lastElementChild)}}
+ if(LIBI<LIBL.length){h.insertAdjacentHTML("beforeend",'<div class="sent"></div>');if(LIO)LIO.disconnect();LIO=new IntersectionObserver(es=>{if(es[0].isIntersecting)libMore(h,40)},{rootMargin:"700px"});LIO.observe(h.lastElementChild)}pfScan()}
 const esc=s=>String(s??"").replace(/&(amp|lt|gt|quot|#39|nbsp);/g,(m,k)=>({amp:"&",lt:"<",gt:">",quot:'"',"#39":"'",nbsp:" "}[k])).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const NAV={m:[["m-home","🏠","Home"],["m-up","⏳","Upcoming"],["m-lib","📚","Library"],["m-news","📰","News"]],a:[["a-up","⏳","Upcoming"],["a-new","🔥","Trending"],["a-find","🔍","Find"],["a-list","⭐","My List"]]};
 let RT=0,AL={},REG={},LST=S("mt:list")||{},LS="m",FT;F.at="";
@@ -372,7 +397,7 @@ const RN=["direct","corsproxy","codetabs","allorigins","thingproxy"],PX=[u=>u,u=
 let ROUTES=S("mt:routes")||{},LASTERR="",FRESH=0,STALE=0,ACT=0;const WQ=[];
 /* Tries the route that worked last time for each site first (so it is fast), then the others. */
 async function fetchNoVpn(url,headers){const host=new URL(url).host,first=ROUTES[host]||0,order=[first,...PX.map((_,i)=>i).filter(i=>i!=first)],errs=[];
- for(const i of order){try{const r=await fetch(PX[i](url),{headers,signal:AbortSignal.timeout?AbortSignal.timeout(i==0?5000:9000):undefined});
+ for(const i of order){pfReq();try{const r=await fetch(PX[i](url),{headers,signal:AbortSignal.timeout?AbortSignal.timeout(i==0?5000:9000):undefined});
    if(r.ok){if(ROUTES[host]!=i){ROUTES[host]=i;S("mt:routes",ROUTES)}LASTERR="";return r}
    if(r.status==401||r.status==404){const er=new Error("HTTP "+r.status);er.final=1;throw er}errs.push(RN[i]+": HTTP "+r.status)}
   catch(e){if(e.final)throw e;errs.push(RN[i]+": "+(e&&e.name=="TimeoutError"?"timeout":"blocked"))}}
@@ -380,16 +405,16 @@ async function fetchNoVpn(url,headers){const host=new URL(url).host,first=ROUTES
 /* Cached answers are only reused if they were fetched since the app was opened (or refreshed) */
 const VOL=/^(primary_release_date|first_air_date|air_date)\.(gte|lte)$/,REV=new Map(),KEEP=["id","title","name","release_date","first_air_date","overview","poster_path","genre_ids","original_language","origin_country","popularity","media_type","vote_average","adult","vote_count"];let CHG=0,CT;
 const slim=d=>d&&Array.isArray(d.results)?{...d,results:d.results.map(r=>{const o={};for(const k of KEEP)if(r[k]!==undefined)o[k]=r[k];if(o.overview&&o.overview.length>240)o.overview=o.overview.slice(0,237)+"…";return o})}:d;
-async function net(u,h,ck,nc,path){if(ACT>=4)await new Promise(r=>WQ.push(r));ACT++;
+async function net(u,h,ck,nc,path){if(ACT>=6)await new Promise(r=>WQ.push(r));ACT++;
  try{const r=await fetchNoVpn(u.toString(),h);let d=await r.json();if(/^\/(discover|trending)\//.test(path))d=slim(d);if(!nc)S(ck,{t:Date.now(),d});S("mt:net",Date.now());return d}
  finally{ACT--;const n=WQ.shift();n&&n()}}
 async function onFresh(){AL={};await refresh();SIG=sig();if(!typing()&&!SH.classList.contains("on")&&scrollY<150)await render();setStat()}
 async function tm(path,p={}){const key=KEY();if(!key)throw new Error("no key");
  const u=new URL("https://api.themoviedb.org/3"+path),h={},kp=new URLSearchParams();for(const k in p){u.searchParams.set(k,p[k]);kp.set(k,p[k])}
  const nc=path.startsWith("/search"),ck="mt:c2:"+path+"?"+kp.toString(),c=nc?null:S(ck),age=c?Date.now()-c.t:1/0;
- if(c&&!tm.force&&age<72e6&&c.t>=FRESH)return c.d;
+ if(c&&!tm.force&&age<72e6)return c.d;
  if(key.length>60)h.Authorization="Bearer "+key;else u.searchParams.set("api_key",key);
- if(c&&!tm.force&&age<6048e5){if(!REV.has(ck))REV.set(ck,net(u,h,ck,nc,path).then(d=>{if(JSON.stringify(d)!==JSON.stringify(c.d))CHG=1}).catch(()=>{STALE=1}).finally(()=>{REV.delete(ck);if(!REV.size&&CHG){CHG=0;clearTimeout(CT);CT=setTimeout(onFresh,300)}}));return c.d}
+ if(c&&!tm.force&&age<6048e5){warmRefresh(ck,u,h,nc,path,c);return c.d}
  try{return await net(u,h,ck,nc,path)}catch(e){if(c){STALE=1;return c.d}throw e}}
 function prune(){for(const k of Object.keys(localStorage))if(k.startsWith("mt:c:")||k.startsWith("mt:c2:")||(k.startsWith("mt:o:")||k.startsWith("mt:o2:"))){try{if(Date.now()-JSON.parse(localStorage.getItem(k)).t>6048e5)localStorage.removeItem(k)}catch(e){localStorage.removeItem(k)}}}
 /*MERGE*/
@@ -456,7 +481,7 @@ function regionDate(rd,reg,g){const R=(rd&&rd.results)||[],MENA=["EG","SA","AE",
  return{d:d&&Math.abs(calDays(d)-calDays(g))<=21?d:null,rg:rg}}
 /*ENDREGION*/
 async function regionPass(){const reg=region(),t=todayS();
- await Promise.all(items.filter(i=>i.t=="F"&&i.tmdb&&i.d.length==10&&i.d>t).slice(0,30).map(rdOne));syncDates();
+ await rdAll(items.filter(i=>i.t=="F"&&i.tmdb&&i.d.length==10&&i.d>t).slice(0,30));syncDates();
  items.sort((a,b)=>a.k<b.k?-1:a.k>b.k?1:0)}
 const regionSec=()=>`<section class="setup"><h3>Release dates for your country</h3><p class="dim" style="font-size:13px;margin-bottom:8px">Cinema dates differ by country. Upcoming Marvel movies use this country’s date when it’s available. Now: ${region()}.</p><select class="in" id="region">${REGIONS.map(([c,n])=>`<option value="${c}"${(S("mt:region")||"auto")==c?" selected":""}>${n}</option>`).join("")}</select></section>`;
 /* ---- swipe down to refresh the data (no page reload, no welcome animation) ---- */
@@ -614,19 +639,29 @@ async function loadUp(){const m=(p,c,e)=>tm(p,{sort_by:"popularity.desc",include
  const seasonJob=c=>async()=>{try{const x=await m("/discover/tv",c,{"air_date.gte":off(0),"air_date.lte":off(365),page:1}),t0=todayS();
    for(const r of x.results.filter(r=>r.first_air_date&&r.first_air_date<t0&&enOK(r,"S")).slice(0,20))rest.push(async()=>{try{const d=await tm("/tv/"+r.id),o=seasonItem(d,t0);if(o&&!map.has(o.id)){o.q=1;map.set(o.id,o)}}catch(e){}})}catch(e){}};
  for(const c of CC)rest.push(seasonJob(c));
- await Promise.all(first.map(f=>f()));if(!map.size)throw new Error("no data");{const w=sort().filter(o=>o.t=="F"&&o.d.length==10&&o.d>=todayS()).slice(0,30);for(let i=0;i<w.length;i+=6)await Promise.all(w.slice(i,i+6).map(rdOne))}
+ await Promise.all(first.map(f=>f()));if(!map.size)throw new Error("no data");{const w=sort().filter(o=>o.t=="F"&&o.d.length==10&&o.d>=todayS()).slice(0,U12);await rdAll(w)}
  AL.up=sort();AL.v=1;AL.loading=true;
- (async()=>{let k=0;await Promise.all([0,1,2].map(async()=>{while(k<rest.length){await rest[k++]();AL.up=sort();AL.v++;upMeta();let ch=0;document.querySelectorAll("#ul .row[data-r]").forEach(r=>{const o=REG[r.dataset.r];if(o&&r.dataset.d!=o.d){r.outerHTML=arow(o);ch=1}});if(ch&&$("#ah")&&location.hash=="#a-up"){$("#ah").innerHTML=upHero();tick()}}}));AL.loading=false;upMeta();if(location.hash=="#a-up"&&$("#ul")){const y=scrollY;$("#ah").innerHTML=upHero();aUpList();scrollTo(0,y);tick()}})();
+ idle(()=>{const a=sort().filter(o=>o.t=="F"&&o.d.length==10&&o.d>=todayS()).slice(U12,U30);if(!a.length)return;rdAll(a).then(()=>{upPatch();pfScan()})},1500);
+ (async()=>{let k=0;await Promise.all([0,1,2].map(async()=>{while(k<rest.length){await rest[k++]();AL.up=sort();AL.v++;upMeta();upPatch()}}));AL.loading=false;upMeta();if(location.hash=="#a-up"&&$("#ul")){const y=scrollY;$("#ah").innerHTML=upHero();aUpList();scrollTo(0,y);tick()}})();
  return AL.up}
 const upFiltered=()=>{const t=todayS();return AL.up.filter(i=>(!F.at||(F.at=="A"?i.a:F.at=="F"?i.t=="F"&&!i.a:i.t=="S"&&!i.a))&&i.d>=t)};
-function upMeta(){if(!$("#ucount")||!AL.up)return;const a=upFiltered(),n=AL.show||30;$("#ucount").textContent=Math.min(n,a.length)+" of "+a.length+" upcoming titles"+(AL.loading?" · loading more…":"");const b=$("#more");if(b){const rm=Math.max(0,a.length-n);b.hidden=rm<=0;b.textContent="Show more ("+rm+" more)"}}
+function upPatch(){let ch=0;document.querySelectorAll("#ul .row[data-r]").forEach(r=>{const o=REG[r.dataset.r];if(o&&r.dataset.d!=o.d){r.outerHTML=arow(o);ch=1}});if(ch&&$("#ah")&&location.hash=="#a-up"){$("#ah").innerHTML=upHero();tick()}return ch}
+function upMeta(){if(!$("#ucount")||!AL.up)return;const a=upFiltered(),n=AL.show||U12;$("#ucount").textContent=Math.min(n,a.length)+" of "+a.length+" upcoming titles"+(AL.loading?" · loading more…":"");const b=$("#more");if(b){const st=AL.show||U12,rm=Math.max(0,a.length-(st>=U30?n:U30));b.hidden=st<U30||rm<=0;b.textContent="Show more ("+rm+" more)"}}
 const upChips=()=>chip("at","","All")+chip("at","F","Movies")+chip("at","S","Series");
 const upHero=()=>{const nx=upFiltered().find(i=>i.d.length==10&&i.d>=todayS());return nx?heroOf(nx,(nx.t=="F"?"Movie":"Series")+(nx.rg?" · Release date in "+mkName(nx.rg):"")):""};
-function aUpList(append){const a=upFiltered(),h=$("#ul"),n=AL.show||30;
+function aUpList(append){const a=upFiltered(),h=$("#ul"),n=AL.show||U12;
  if(append&&AL.rv===AL.v&&h._n!=null)fillGroups(h,a,h._n,n,arow);else{h.innerHTML="";h._k=h._t=null;fillGroups(h,a,0,n,arow);if(!a.length)h.innerHTML='<div class="empty">Nothing found.</div>'}
- h._n=Math.min(n,a.length);AL.rv=AL.v;upMeta()}
-function upChange(){AL.show=30;$("#af").innerHTML=upChips();$("#ah").innerHTML=upHero();aUpList();tick()}
-function aUp(){AL.show=30;if(F.at=="A")F.at="";return`<div class="filters" id="af">${upChips()}</div><div id="ah">${upHero()}</div>${legend()}<h3>Most anticipated, in date order</h3><p class="dim" id="ucount" style="margin-bottom:8px"></p><div id="ul"></div><button class="chip" id="more" hidden style="margin:8px auto;display:block">Show more</button>`}
+ h._n=Math.min(n,a.length);AL.rv=AL.v;upMeta();upSentinel(h,a);pfScan()}
+let UOBS=null;
+function upSentinel(h,a){if(UOBS){UOBS.disconnect();UOBS=null}const o=h.querySelector(".sent");if(o)o.remove();
+ if((AL.show||U12)>=U30||!a.length)return;h.insertAdjacentHTML("beforeend",'<div class="sent"></div>');
+ UOBS=new IntersectionObserver(es=>{if(es[0].isIntersecting){if(UOBS)UOBS.disconnect();UOBS=null;upMore()}},{rootMargin:"700px"});UOBS.observe(h.lastElementChild)}
+async function upMore(){const a=upFiltered();if((AL.show||U12)>=U30){AL.show=(AL.show||U30)+30;aUpList(true);return}
+ const nxt=a.slice(AL.show||U12,U30).filter(o=>o.t=="F"&&o.d&&o.d.length==10);if(nxt.length)await rdAll(nxt);
+ AL.show=U30;if(location.hash=="#a-up"&&$("#ul")){const y=scrollY;aUpList(true);scrollTo(0,y);tick()}}
+function upIdle(){idle(()=>{if(location.hash!="#a-up"||!$("#ul")||(AL.show||U12)>=U30)return;upMore()},2200)}
+function upChange(){AL.show=U12;$("#af").innerHTML=upChips();$("#ah").innerHTML=upHero();aUpList();tick()}
+function aUp(){AL.show=U12;if(F.at=="A")F.at="";return`<div class="filters" id="af">${upChips()}</div><div id="ah">${upHero()}</div>${legend()}<h3>Most anticipated, in date order</h3><p class="dim" id="ucount" style="margin-bottom:8px"></p><div id="ul"></div><button class="chip" id="more" hidden style="margin:8px auto;display:block">Show more</button>`}
 const aList=()=>{const v=Object.values(LST),w=v.filter(x=>x.w&&!x.s).sort(byRel),s=v.filter(x=>x.s);return`<h3>Watchlist</h3><div id="lw" class="lst" data-e="Tap ★ on any title to save it here.">${w.map(arow).join("")}</div><h3>Watched</h3><div id="ls" class="lst" data-e="Nothing marked watched yet.">${s.map(arow).join("")}</div>`};
 async function refresh(){if(tm.force)AL={};if(!KEY())return;prune();
  try{const q=(p,e)=>tm(p,{with_companies:"420|7505",without_genres:"99",...e}),mo={sort_by:"primary_release_date.asc","primary_release_date.gte":off(-30)},to={sort_by:"first_air_date.asc","first_air_date.gte":off(-30)};
@@ -638,7 +673,7 @@ async function render(){const tok=++RT,v=location.hash.slice(1)||"m-home";if(v!=
  $("#nav").innerHTML=NAV[LS].map(([id,ic,l])=>`<a href="#${id}" class="${id==v?"on":""}"><b>${ic}</b>${l}</a>`).join("");
  document.querySelectorAll(".pills button").forEach(b=>b.classList.toggle("on",v!="set"&&b.dataset.sec==LS));
  let h;if(v=="set"){h=setView()}else if(LS=="m"){if(v=="m-news")$("#v").innerHTML=SKL(5);h=v=="m-news"?await newsView():marvelView(v)}else{if(KEY()&&!AL.up&&v=="a-up")$("#v").innerHTML=SKL(5);h=await allView(v)}
- if(tok!=RT)return;$("#v").innerHTML=h;if(v=="m-lib")list();if(v=="a-up"&&AL.up&&$("#ul"))aUpList();if(v=="set")theme(document.documentElement.dataset.t);tick()}
+ if(tok!=RT)return;$("#v").innerHTML=h;if(v=="m-lib")list();if(v=="a-up"&&AL.up&&$("#ul"))aUpList();if(v=="set")theme(document.documentElement.dataset.t);tick();pfScan();if(v=="a-up"&&AL.up)upIdle()}
 /* ---- actions ---- */
 async function saveKey(){const raw=$("#key").value,m=$("#keymsg");if(raw.startsWith("•")){m.textContent="Key already saved. Paste a new one to replace it, or tap Clear.";return}const k=cleanTm(raw);if(!k)return;S("mt:key",k);m.textContent="Testing…";tm.force=true;
  try{await tm("/configuration");tm.force=false;m.textContent="Connected ✓";await refresh();location.hash="#a-up";render()}catch(e){tm.force=false;S("mt:key","");m.textContent="That key didn’t work ("+e.message+"). Check you copied the whole token."}}
@@ -701,7 +736,7 @@ async function silentAll(){FRESH=Date.now();const v=location.hash.slice(1);if(v=
 setInterval(()=>{if(!document.hidden)silentAll()},18e5);
 document.addEventListener("keydown",e=>{if(e.key=="Escape")closeInfo()});
 $("#v").addEventListener("change",e=>{if(e.target.id=="region"){S("mt:region",e.target.value);FRESH=Date.now();doRefresh(true)}});
-FRESH=Date.now();SIG=sig();welcome();render().then(setStat);doRefresh(false);
+FRESH=Date.now();SIG=sig();welcome();render().then(()=>{setStat();if(PFON)requestAnimationFrame(()=>{if(!PF.fp){PF.fp=performance.now();pfScan();pfUpd()}})});doRefresh(false);
 if("serviceWorker"in navigator&&location.protocol.startsWith("http")){const had=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener("controllerchange",()=>{if(had)$("#upd").hidden=false});addEventListener("load",()=>setTimeout(()=>navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).catch(()=>{}),800))}
 $("#updbtn").onclick=()=>location.reload();
 </script></body></html>
