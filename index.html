@@ -340,7 +340,7 @@ async function rdOne(o){if(!o||o.t!="F"||!o.d||o.d.length!=10)return;const id=o.
 let DCH=S("mt:dchg3")||{};
 function trackChanges(){const now=Date.now();let c=0;for(const i of items){const cur=i.gd||i.k||i.d;if(!cur)continue;const r=DCH[i.id];if(!r){DCH[i.id]={d:cur,t:0};c=1;i.upd=0;continue}if(r.d!=cur){DCH[i.id]=r.d.length==10&&cur.length==10?{d:cur,t:now}:{d:cur,t:0};c=1}const t=DCH[i.id].t;i.upd=t&&now-t<=6048e5?1:0}if(c)S("mt:dchg3",DCH)}
 const qs=o=>Math.log10(1+(o.vc||0))*2+Math.log10(1+(o.pp||0)),upCmp=(x,y)=>x.d<y.d?-1:x.d>y.d?1:((x.rl||0)-(y.rl||0))||(qs(y)-qs(x))||(String(x.id)<String(y.id)?-1:String(x.id)>String(y.id)?1:0);
-const okU=(r,t)=>enOK(r,t)&&!junkNP(r)&&r.overview.length>=20&&(r.vote_count||0)>0&&(r.popularity||0)>=1;
+const okU=(r,t)=>enOK(r,t)&&!junkNP(r)&&r.overview.length>=20&&(r.popularity||0)>=1;
 const KWN=/marvel studios|marvel cinematic|\bMCU\b|kevin feige/i,BADN=/\bstocks?\b|\bshares\b|\betf\b|stock market|lego|\bgames?\b|gaming|fortnite|rivals|funko|\btoys?\b|collectibles?|merch|adidas|nike|sneakers?|\bshoes?\b|apparel|theme parks?|disneyland|disney world|epcot|playstation|\bps[45]\b|xbox|nintendo|\bsteam\b|permadeath|\bpatch\b|\bdlc\b|\blist of\b|how to watch|ranked|ranking|\bevery\b.*\b(movies?|films?|shows?|series)\b|release date order|chronological order|watch order|most unwatchable|\bworst\b|\bbest\b|\btop \d+|^\d+\s|\bthings\b/i;
 const mkName=c=>{try{return new Intl.DisplayNames(["en"],{type:"region"}).of(c)||c}catch(e){return c}};
 const fixPub=x=>{if(/breaking news,? latest news (and|&) videos/i.test(x.s||""))x.s="ABC News";return x};
