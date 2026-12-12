@@ -1,14 +1,18 @@
-/* Harry’s Chamber service worker: the app shell is saved on first visit and served instantly afterwards,
-   while a fresh copy is fetched quietly in the background (the page shows "A new version is ready"). */
-const C="mt-v20",A=["./","index.html","manifest.webmanifest","icon-192.png","icon-512.png"];
+/* Harry’s Chamber service worker.
+   Navigations go to the network first, so a new deploy is picked up on the next open; the saved shell is the
+   offline fallback. Static assets are served from the cache and refreshed in the background. */
+const C="mt-v21",A=["./","index.html","manifest.webmanifest","icon-192.png","icon-512.png"];
 const OK=["index.html","manifest.webmanifest","icon-192.png","icon-512.png"],base=u=>new URL(u,location.href).pathname.split("/").pop()||"index.html";
 const clean=async r=>r.redirected?new Response(await r.blob(),{status:200,headers:{"content-type":r.headers.get("content-type")||"text/html"}}):r;
 self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>Promise.all(A.map(u=>fetch(new Request(u,{cache:"reload"})).then(async r=>{if(r.ok)await c.put(u,await clean(r))}).catch(()=>{})))).then(()=>self.skipWaiting())));
 self.addEventListener("activate",e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith("mt-v")&&x!=C).map(x=>caches.delete(x)))).then(()=>caches.open(C).then(c=>c.keys().then(ks=>Promise.all(ks.filter(r=>!OK.includes(base(r.url))||new URL(r.url).search).map(r=>c.delete(r))))))
  .then(()=>self.clients.claim())));
 self.addEventListener("fetch",e=>{const q=e.request;if(q.method!="GET"||new URL(q.url).origin!==location.origin)return;
- e.respondWith((async()=>{const c=await caches.open(C),nav=q.mode=="navigate",hit=nav?await c.match("index.html")||await c.match("./"):await c.match(q,{ignoreSearch:true});
-  const net=fetch(q).then(r=>{if(r.ok&&r.type=="basic"&&(nav||OK.includes(base(q.url))))c.put(nav?"index.html":q,r.clone());return r}).catch(()=>null);
+ e.respondWith((async()=>{const c=await caches.open(C),nav=q.mode=="navigate";
+  if(nav){try{const r=await fetch(q);if(r&&r.ok&&r.type=="basic"){e.waitUntil(c.put("index.html",await clean(r.clone())));return r}}catch(_){}
+   return(await c.match("index.html"))||(await c.match("./"))||Response.error()}
+  const hit=await c.match(q,{ignoreSearch:true});
+  const net=fetch(q).then(r=>{if(r.ok&&r.type=="basic"&&OK.includes(base(q.url)))c.put(q,r.clone());return r}).catch(()=>null);
   if(hit){e.waitUntil(net);return hit}
   return(await net)||Response.error()})())});
 /* reminders: the page copies them into the "mt-data" cache; Chrome can wake this worker about once a day to check them */
