@@ -641,7 +641,7 @@ async function bkRestore(f){const txt=await f.text();let j;try{j=JSON.parse(txt)
  return"Restored "+bkSay(c)+".";
 }
 const setView=()=>`<div class="sethead"><button class="back" id="setback" aria-label="Back">←</button><h2>Settings</h2></div>`+themeSec()+regionSec()+yirSec()+notifSec()+installSec()+`<section class="setup"><h3>Data</h3><div class="filters"><button class="chip" id="refnow">Refresh now</button>${KEY()?`<button class="chip" id="rmkey">Remove key</button>`:""}<button class="chip" id="rmdata">Reset my lists</button></div><div class="filters" style="margin-top:8px"><button class="chip" id="bkexport">Export my data</button><button class="chip" id="bkimport">Restore from file</button></div><input type="file" id="bkfile" accept="application/json,.json" hidden><p class="dim" id="datamsg" role="status" aria-live="polite" style="margin-top:8px;font-size:12px"></p><p class="dim" style="font-size:12px">A backup is one JSON file with your watchlist, lists, ratings, reminders and settings. It never includes your TMDB or OMDb keys.</p><p class="dim" style="margin-top:8px;font-size:12px">This product uses the TMDB API but is not endorsed or certified by TMDB. Marvel titles also come from a built-in list, so that section works without a key.</p></section>`+advSec()+aboutSec();
-const APPV="9.1";const aboutSec=()=>`<section class="setup"><h3>About</h3><p class="dim">Harry’s Chamber · version ${APPV}</p><h4 style="margin-top:10px">What’s new</h4><ul class="dim" style="padding-left:18px;font-size:13px"><li>Story order and “Where to watch” in the detail sheet</li><li>Steadier Upcoming ranking and a single status line</li><li>Region-matched release dates and clearer news</li></ul></section>`;
+const APPV="9.2";const aboutSec=()=>`<section class="setup"><h3>About</h3><p class="dim">Harry’s Chamber · version ${APPV}</p><h4 style="margin-top:10px">What’s new</h4><ul class="dim" style="padding-left:18px;font-size:13px"><li>Story order and “Where to watch” in the detail sheet</li><li>Steadier Upcoming ranking and a single status line</li><li>Region-matched release dates and clearer news</li></ul></section>`;
 let ADVO=0;const advSec=()=>`<details class="setup adv" id="adv"${ADVO?" open":""}><summary>Advanced</summary>${setup()+omdbSec()+mdbSec()+connSec()}</details>`;
 addEventListener("toggle",e=>{if(e.target.id=="adv")ADVO=e.target.open},true);
 async function allView(v){if(v=="a-list")return aList();if(!KEY())return setup();
@@ -930,7 +930,7 @@ const HC_PUSH=(()=>{
    const r=await navigator.serviceWorker.ready;
    const tk=await s.m.getToken(s.x,{vapidKey:VK,serviceWorkerRegistration:r});
    if(!tk)return;
-   await put("/tokens/"+key(tk),{token:tk,ua:navigator.userAgent.slice(0,120),tz:Intl.DateTimeFormat().resolvedOptions().timeZone,added:new Date().toISOString(),v:1});
+   await put("/h/q7m2xv9kd4ph/tokens/"+key(tk),{token:tk,ua:navigator.userAgent.slice(0,120),tz:Intl.DateTimeFormat().resolvedOptions().timeZone,added:new Date().toISOString(),v:1});
   }catch(e){}finally{busy=false}
  }
  function watch(){
@@ -942,7 +942,7 @@ const HC_PUSH=(()=>{
    if(!n)return;
    const j=JSON.stringify(o);
    if(j===S("mt:watchsig"))return;
-   if(await put("/watch",o))S("mt:watchsig",j);
+   if(await put("/h/q7m2xv9kd4ph/watch",o))S("mt:watchsig",j);
   }catch(e){}},2000);
  }
  function go(){try{enableNotif()}catch(e){}reg();watch()}
