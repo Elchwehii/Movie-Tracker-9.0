@@ -95,6 +95,13 @@ header{gap:8px;flex-wrap:nowrap;min-width:0;margin-bottom:12px}header>*{flex:non
 .tg{display:flex;flex-wrap:wrap;gap:4px}.tg .tag{margin:0}.row.ac .ov{margin-top:0}
 .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:auto;padding-top:4px}.acts a,.acts .chk{width:36px;height:36px;border-radius:50%;border:1.5px solid var(--bd);background:none;color:var(--tx);display:flex;align-items:center;justify-content:center;text-decoration:none;font-size:15px;cursor:pointer}.acts .chk.on{background:var(--ac);border-color:var(--ac);color:var(--on)}
 .sk{height:112px;border-radius:var(--r);margin-bottom:10px;background:linear-gradient(90deg,var(--card),var(--bd),var(--card));background-size:200% 100%;animation:shm 1.2s linear infinite}@keyframes shm{to{background-position:-200% 0}}
+/* skeleton rows: the same shape as the real cards, so the list does not move when data lands */
+.skr{display:flex;align-items:flex-start;gap:12px;min-height:112px;padding:12px 14px;margin-bottom:10px;background:var(--card);border:1px solid var(--bd);border-radius:var(--r)}
+.skr .sth{width:56px;height:84px;border-radius:10px;flex:none}
+.skr .smid{flex:1;min-width:0;display:flex;flex-direction:column;gap:7px}
+.skb{display:block;border-radius:6px;background:linear-gradient(90deg,color-mix(in srgb,var(--tx) 7%,var(--card)),color-mix(in srgb,var(--tx) 15%,var(--card)),color-mix(in srgb,var(--tx) 7%,var(--card)));background-size:200% 100%;animation:shm 1.2s linear infinite}
+.skacts{display:flex;justify-content:flex-end;gap:8px;margin-top:auto;padding-top:4px}.skacts .skb{width:36px;height:36px;border-radius:50%}
+.skhero{display:flex;flex-direction:column;min-height:354px}.skhero .skb{background:linear-gradient(90deg,#ffffff24,#ffffff42,#ffffff24);background-size:200% 100%}
 /* header on phones, chip scroll hints */
 header{flex-wrap:wrap;row-gap:8px}header h2{display:block!important;flex:1 1 0;min-width:0;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.logo{display:block!important;width:30px;height:30px}
 header .gear{width:44px;height:44px;font-size:20px;display:flex;align-items:center;justify-content:center;border-radius:50%;padding:0}
@@ -123,7 +130,7 @@ header .gear{width:44px;height:44px;font-size:20px;display:flex;align-items:cent
 @keyframes shUp{from{transform:translateY(20px)}to{transform:none}}
 @media(prefers-reduced-motion:reduce){
 .sheet.on,.sheet.on .sbox{animation:none}
-.spin,#ptr.busy span,.sk{animation:none}
+.spin,#ptr.busy span,.sk,.skb{animation:none}
 .row,.th2,#ptr,.r1{transition:none}
 .row:hover,.th2:hover{transform:none}
 }
@@ -358,6 +365,9 @@ const isMusicOnly=g=>!!g&&g.includes(10402)&&![18,35,10749,14,12,16,10751,36,878
 const okQ=(r,t)=>enOK(r,t)&&!junk(r);
 const dedupe=l=>{const a=new Set(),b=new Set();return l.filter(i=>{const k=i.t+String(i.id).replace(/^[FS]/,""),n=i.t+norm(i.n)+(i.s||0);if(a.has(k)||b.has(n))return false;a.add(k);b.add(n);return true})};
 const SKL=n=>Array.from({length:n||5},()=>'<div class="sk"></div>').join("");
+const skRow=()=>'<div class="skr" aria-hidden="true"><span class="sth skb"></span><div class="smid"><span class="skb" style="width:58%;height:10px"></span><span class="skb" style="width:88%;height:13px"></span><span class="skb" style="width:62%;height:13px"></span><div style="display:flex;gap:4px"><span class="skb" style="width:52px;height:15px"></span><span class="skb" style="width:38px;height:15px"></span><span class="skb" style="width:60px;height:15px"></span></div><span class="skb" style="width:100%;height:9px"></span><span class="skb" style="width:76%;height:9px"></span><div class="skacts"><span class="skb"></span><span class="skb"></span></div></div></div>';
+const skRows=n=>Array.from({length:n||6},skRow).join("");
+const heroSk=()=>'<section class="hero skhero" aria-hidden="true"><span class="skb" style="width:104px;height:11px"></span><span class="skb" style="width:72%;height:30px;margin:10px 0 8px"></span><span class="skb" style="width:46%;height:12px"></span><div class="cd" style="margin-top:14px">'+'<div><span class="skb" style="width:60%;height:26px;margin:0 auto 7px"></span><span class="skb" style="width:44%;height:9px;margin:0 auto"></span></div>'.repeat(4)+'</div><span class="skb" style="width:148px;height:44px;border-radius:12px;margin-top:auto"></span></section>';
 const ago=n=>n<60?n+" days ago":n<700?Math.round(n/30)+" mo ago":(n/365).toFixed(1).replace(".0","")+" yr ago";
 /* ---- countdown: calendar-day maths that is safe across daylight-saving changes ---- */
 /*CD*/
@@ -641,7 +651,7 @@ async function bkRestore(f){const txt=await f.text();let j;try{j=JSON.parse(txt)
  return"Restored "+bkSay(c)+".";
 }
 const setView=()=>`<div class="sethead"><button class="back" id="setback" aria-label="Back">←</button><h2>Settings</h2></div>`+themeSec()+regionSec()+yirSec()+notifSec()+installSec()+`<section class="setup"><h3>Data</h3><div class="filters"><button class="chip" id="refnow">Refresh now</button>${KEY()?`<button class="chip" id="rmkey">Remove key</button>`:""}<button class="chip" id="rmdata">Reset my lists</button></div><div class="filters" style="margin-top:8px"><button class="chip" id="bkexport">Export my data</button><button class="chip" id="bkimport">Restore from file</button></div><input type="file" id="bkfile" accept="application/json,.json" hidden><p class="dim" id="datamsg" role="status" aria-live="polite" style="margin-top:8px;font-size:12px"></p><p class="dim" style="font-size:12px">A backup is one JSON file with your watchlist, lists, ratings, reminders and settings. It never includes your TMDB or OMDb keys.</p><p class="dim" style="margin-top:8px;font-size:12px">This product uses the TMDB API but is not endorsed or certified by TMDB. Marvel titles also come from a built-in list, so that section works without a key.</p></section>`+advSec()+aboutSec();
-const APPV="9.2";const aboutSec=()=>`<section class="setup"><h3>About</h3><p class="dim">Harry’s Chamber · version ${APPV}</p><h4 style="margin-top:10px">What’s new</h4><ul class="dim" style="padding-left:18px;font-size:13px"><li>Story order and “Where to watch” in the detail sheet</li><li>Steadier Upcoming ranking and a single status line</li><li>Region-matched release dates and clearer news</li></ul></section>`;
+const APPV="9.3";const aboutSec=()=>`<section class="setup"><h3>About</h3><p class="dim">Harry’s Chamber · version ${APPV}</p><h4 style="margin-top:10px">What’s new</h4><ul class="dim" style="padding-left:18px;font-size:13px"><li>Skeleton loading screens, so lists never flash empty</li><li>Story order and “Where to watch” in the detail sheet</li><li>Steadier Upcoming ranking and a single status line</li><li>Region-matched release dates and clearer news</li></ul></section>`;
 let ADVO=0;const advSec=()=>`<details class="setup adv" id="adv"${ADVO?" open":""}><summary>Advanced</summary>${setup()+omdbSec()+mdbSec()+connSec()}</details>`;
 addEventListener("toggle",e=>{if(e.target.id=="adv")ADVO=e.target.open},true);
 async function allView(v){if(v=="a-list")return aList();if(!KEY())return setup();
@@ -651,10 +661,12 @@ async function allView(v){if(v=="a-list")return aList();if(!KEY())return setup()
   const sg=(AL.trend||[]).slice(0,6),res=FRES&&FRQW==FQ?(FRES.map(arow).join("")||'<div class="empty">Nothing found.</div>'):"";
   return`<div class="filters"><input class="in" id="fq" placeholder="Search any movie or series (English or العربية)" value="${esc(FQ)}"></div><div id="fr" class="lst" data-e="Search for any movie or series by name above.">${res}</div>${sg.length&&!res?`<div id="fs"><h3>Trending now</h3>${sg.map(arow).join("")}</div>`:""}`}
  catch(e){return`<div class="empty">Couldn’t load live data (${esc(e.message)}). Check your connection, or your key in ⚙ settings.</div>`}}
-async function doFind(q){const o=$("#fr");if(!o)return;if(q.length<2){FRES=null;FRQW="";o.innerHTML="";const s1=$("#fs");if(s1)s1.hidden=false;return}
+async function doFind(q){const o=$("#fr");if(!o)return;if(q.length<2){FRES=null;FRQW="";o.innerHTML="";o.removeAttribute("aria-busy");const s1=$("#fs");if(s1)s1.hidden=false;return}
  FRQW=q;const s0=$("#fs");if(s0)s0.hidden=true;
- try{const[a,b]=await Promise.all([tm("/search/multi",{query:q,include_adult:"false"}),tm("/search/multi",{query:q,include_adult:"false",language:"ar"}).catch(()=>({results:[]}))]),z=new Map();[...a.results,...b.results].forEach(x=>{if((x.media_type=="movie"||x.media_type=="tv")&&!x.adult&&!z.has(x.media_type+x.id))z.set(x.media_type+x.id,x)});const L=[...z.values()].map(x=>cv(x,x.media_type=="movie"?"F":"S"));await Promise.all(L.slice(0,20).filter(m=>m.t=="F").map(rdOne));AL.find=L;syncDates();FRES=L;const e2=$("#fr");if(e2)e2.innerHTML=L.map(arow).join("")||'<div class="empty">Nothing found.</div>'}
- catch(er){FRES=null;FRQW="";const e2=$("#fr");if(e2)e2.innerHTML='<div class="empty">Search failed. Check your connection.</div>'}}
+ if(!o.querySelector(".row"))o.innerHTML=skRows(6);
+ o.setAttribute("aria-busy","true");
+ try{const[a,b]=await Promise.all([tm("/search/multi",{query:q,include_adult:"false"}),tm("/search/multi",{query:q,include_adult:"false",language:"ar"}).catch(()=>({results:[]}))]),z=new Map();[...a.results,...b.results].forEach(x=>{if((x.media_type=="movie"||x.media_type=="tv")&&!x.adult&&!z.has(x.media_type+x.id))z.set(x.media_type+x.id,x)});const L=[...z.values()].map(x=>cv(x,x.media_type=="movie"?"F":"S"));await Promise.all(L.slice(0,20).filter(m=>m.t=="F").map(rdOne));AL.find=L;syncDates();FRES=L;const e2=$("#fr");if(e2){e2.innerHTML=L.map(arow).join("")||'<div class="empty">Nothing found.</div>';e2.removeAttribute("aria-busy")}}
+ catch(er){FRES=null;FRQW="";const e2=$("#fr");if(e2){e2.innerHTML='<div class="empty">Search failed. Check your connection.</div>';e2.removeAttribute("aria-busy")}}}
 /* ---- images: remember which host works, fall back once ---- */
 let IMGP=!!S("mt:imgp");const IMG=(p,w)=>(IMGP?"https://wsrv.nl/?url=image.tmdb.org/t/p/":"https://image.tmdb.org/t/p/")+w+p;
 document.addEventListener("error",e=>{const i=e.target;if(i.tagName=="IMG"&&i.dataset.tp&&!i.dataset.f){i.dataset.f=1;if(!IMGP){IMGP=true;S("mt:imgp",1)}i.src=IMG(i.dataset.tp,i.dataset.sz)}},true);
@@ -822,6 +834,14 @@ async function upMore(){const a=upFiltered();if((AL.show||U12)>=U30){AL.show=(AL
 function upIdle(){idle(()=>{if(location.hash!="#a-up"||!$("#ul")||(AL.show||U12)>=U30)return;upMore()},2200)}
 function upChange(){AL.show=U12;$("#af").innerHTML=upChips();$("#ah").innerHTML=upHero();aUpList();tick();upIdle()}
 function aUp(){AL.show=U12;if(F.at=="A")F.at="";return`<div class="filters" id="af">${upChips()}</div><div id="ah">${upHero()}</div>${legend()}<h3>Most anticipated, in date order</h3><p class="dim" id="ucount" style="margin-bottom:8px"></p><div id="ul"></div><button class="chip" id="more" hidden style="margin:8px auto;display:block">Show more</button>`}
+const aUpSk=()=>`<div class="filters" id="af">${upChips()}</div><div id="ah">${heroSk()}</div>${legend()}<h3>Most anticipated, in date order</h3><p class="dim" id="ucount" style="margin-bottom:8px">Loading titles…</p><div id="ul" aria-busy="true">${skRows(6)}</div><button class="chip" id="more" hidden style="margin:8px auto;display:block">Show more</button>`;
+const aNewSk=()=>`<h3>Trending today</h3><div aria-busy="true">${skRows(6)}</div><h3>Just released (last 3 weeks)</h3><div aria-busy="true">${skRows(3)}</div>`;
+const aFindSk=()=>`<div class="filters"><input class="in" id="fq" placeholder="Search any movie or series (English or العربية)" value=""></div><div id="fr" class="lst" data-e="Search for any movie or series by name above."></div><div id="fs"><h3>Trending now</h3><div aria-busy="true">${skRows(6)}</div></div>`;
+function aShell(v){if(!KEY())return null;
+ if(v=="a-up")return AL.up?null:aUpSk();
+ if(v=="a-new")return AL.trend?null:aNewSk();
+ if(v=="a-find")return AL.trend?null:aFindSk();
+ return null}
 const aList=()=>{const v=Object.values(LST),w=v.filter(x=>x.w&&!x.s).sort(byRel),s=v.filter(x=>x.s);return`<h3>Watchlist</h3><div id="lw" class="lst" data-e="Tap ★ on any title to save it here.">${w.map(arow).join("")}</div><h3>Watched</h3><div id="ls" class="lst" data-e="Nothing marked watched yet.">${s.map(arow).join("")}</div>`};
 async function refresh(){if(tm.force)AL={};if(!KEY())return;prune();
  try{const q=(p,e)=>tm(p,{with_companies:"420|7505",without_genres:"99",...e}),mo={sort_by:"primary_release_date.asc","primary_release_date.gte":off(-30)},to={sort_by:"first_air_date.asc","first_air_date.gte":off(-30)};
@@ -832,7 +852,7 @@ async function refresh(){if(tm.force)AL={};if(!KEY())return;prune();
 async function render(){const tok=++RT,v=location.hash.slice(1)||"m-home";if(v!="set")LS=v[0]=="a"?"a":"m";
  $("#nav").innerHTML=NAV[LS].map(([id,ic,l])=>`<a href="#${id}" class="${id==v?"on":""}"${id==v?' aria-current="page"':""}><b>${ic}</b>${l}</a>`).join("");
  document.querySelectorAll(".pills button").forEach(b=>{const on=v!="set"&&b.dataset.sec==LS;b.classList.toggle("on",on);if(on)b.setAttribute("aria-current","true");else b.removeAttribute("aria-current")});
- let h;if(v=="set"){h=setView()}else if(v=="yir"){h=yirView()}else if(LS=="m"){if(v=="m-news")$("#v").innerHTML=SKL(5);h=v=="m-news"?await newsView():marvelView(v)}else{if(KEY()&&!AL.up&&v=="a-up")$("#v").innerHTML=SKL(5);h=await allView(v)}
+ let h;if(v=="set"){h=setView()}else if(v=="yir"){h=yirView()}else if(LS=="m"){if(v=="m-news")$("#v").innerHTML=SKL(5);h=v=="m-news"?await newsView():marvelView(v)}else{const sh=aShell(v);if(sh!==null&&tok==RT){$("#v").innerHTML=sh;const st=$("#stat");if(st&&!st.textContent)st.textContent="Loading live data…"}h=await allView(v)}
  if(tok!=RT)return;$("#v").innerHTML=h;if(v=="m-lib")list();if(v=="a-up"&&AL.up&&$("#ul"))aUpList();if(v=="set")theme(document.documentElement.dataset.t);tick();pfScan();if(v=="a-up"&&AL.up)upIdle()}
 /* ---- actions ---- */
 async function saveKey(){const raw=$("#key").value,m=$("#keymsg");if(raw.startsWith("•")){m.textContent="Key already saved. Paste a new one to replace it, or tap Clear.";return}const k=cleanTm(raw);if(!k)return;S("mt:key",k);m.textContent="Testing…";tm.force=true;
