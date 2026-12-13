@@ -641,7 +641,7 @@ async function bkRestore(f){const txt=await f.text();let j;try{j=JSON.parse(txt)
  return"Restored "+bkSay(c)+".";
 }
 const setView=()=>`<div class="sethead"><button class="back" id="setback" aria-label="Back">←</button><h2>Settings</h2></div>`+themeSec()+regionSec()+yirSec()+notifSec()+installSec()+`<section class="setup"><h3>Data</h3><div class="filters"><button class="chip" id="refnow">Refresh now</button>${KEY()?`<button class="chip" id="rmkey">Remove key</button>`:""}<button class="chip" id="rmdata">Reset my lists</button></div><div class="filters" style="margin-top:8px"><button class="chip" id="bkexport">Export my data</button><button class="chip" id="bkimport">Restore from file</button></div><input type="file" id="bkfile" accept="application/json,.json" hidden><p class="dim" id="datamsg" role="status" aria-live="polite" style="margin-top:8px;font-size:12px"></p><p class="dim" style="font-size:12px">A backup is one JSON file with your watchlist, lists, ratings, reminders and settings. It never includes your TMDB or OMDb keys.</p><p class="dim" style="margin-top:8px;font-size:12px">This product uses the TMDB API but is not endorsed or certified by TMDB. Marvel titles also come from a built-in list, so that section works without a key.</p></section>`+advSec()+aboutSec();
-const APPV="9.0";const aboutSec=()=>`<section class="setup"><h3>About</h3><p class="dim">Harry’s Chamber · version ${APPV}</p><h4 style="margin-top:10px">What’s new</h4><ul class="dim" style="padding-left:18px;font-size:13px"><li>Story order and “Where to watch” in the detail sheet</li><li>Steadier Upcoming ranking and a single status line</li><li>Region-matched release dates and clearer news</li></ul></section>`;
+const APPV="9.1";const aboutSec=()=>`<section class="setup"><h3>About</h3><p class="dim">Harry’s Chamber · version ${APPV}</p><h4 style="margin-top:10px">What’s new</h4><ul class="dim" style="padding-left:18px;font-size:13px"><li>Story order and “Where to watch” in the detail sheet</li><li>Steadier Upcoming ranking and a single status line</li><li>Region-matched release dates and clearer news</li></ul></section>`;
 let ADVO=0;const advSec=()=>`<details class="setup adv" id="adv"${ADVO?" open":""}><summary>Advanced</summary>${setup()+omdbSec()+mdbSec()+connSec()}</details>`;
 addEventListener("toggle",e=>{if(e.target.id=="adv")ADVO=e.target.open},true);
 async function allView(v){if(v=="a-list")return aList();if(!KEY())return setup();
@@ -902,4 +902,76 @@ $("#v").addEventListener("change",async e=>{if(e.target.id=="region"){S("mt:regi
 FRESH=Date.now();SIG=sig();welcome();render().then(()=>{setStat();if(PFON)requestAnimationFrame(()=>{if(!PF.fp){PF.fp=performance.now();pfScan();pfUpd()}})});doRefresh(false);
 if("serviceWorker"in navigator&&location.protocol.startsWith("http")){const had=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener("controllerchange",()=>{if(had)$("#upd").hidden=false});addEventListener("load",()=>setTimeout(()=>navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).catch(()=>{}),800))}
 $("#updbtn").onclick=()=>location.reload();
+/* ---- HC_PUSH: FCM push (additive, fail-safe) ---- */
+const HC_PUSH=(()=>{
+ const FB={apiKey:"AIzaSyDhtAzpLE1tBLDOIToEXgpfyYPeIldGq0I",authDomain:"harrys-chamber.firebaseapp.com",projectId:"harrys-chamber",storageBucket:"harrys-chamber.firebasestorage.app",messagingSenderId:"625761179650",appId:"1:625761179650:web:dc17e47e7ec4e967a26f1b"};
+ const VK="BEjOY-s3B5BOg12wxqk7vozpJFMRdf3QxD1m4eoA6z3F-vyT45g1QLu-_cEA7AZtyQxlUMungVkw8nUGe80CoM4";
+ const DB="https://harrys-chamber-default-rtdb.firebaseio.com",G="https://www.gstatic.com/firebasejs/10.14.1/";
+ const T0=Date.now();let touched=false,sdkP=null,busy=false,wt=0,lastUp=null,lastLen=-1;
+ const ok=()=>{try{return "Notification" in window&&"serviceWorker" in navigator}catch(e){return false}};
+ const imp=u=>import(u);
+ const key=s=>String(s).replace(/[.#$\[\]\/]/g,"_");
+ const put=(p,o)=>fetch(DB+p+".json",{method:"PUT",body:JSON.stringify(o)}).then(r=>r.ok).catch(()=>false);
+ const ready=()=>touched&&Date.now()-T0>=12000;
+ function sdk(){
+  if(!sdkP)sdkP=(async()=>{
+   const a=await imp(G+"firebase-app.js"),m=await imp(G+"firebase-messaging.js");
+   if(!(await m.isSupported()))return null;
+   const app=a.getApps().length?a.getApp():a.initializeApp(FB);
+   return {m,x:m.getMessaging(app)};
+  })().catch(()=>{sdkP=null;return null});
+  return sdkP;
+ }
+ async function reg(){
+  if(busy)return;busy=true;
+  try{
+   if(!ok()||Notification.permission!=="granted")return;
+   const s=await sdk();if(!s)return;
+   const r=await navigator.serviceWorker.ready;
+   const tk=await s.m.getToken(s.x,{vapidKey:VK,serviceWorkerRegistration:r});
+   if(!tk)return;
+   await put("/tokens/"+key(tk),{token:tk,ua:navigator.userAgent.slice(0,120),tz:Intl.DateTimeFormat().resolvedOptions().timeZone,added:new Date().toISOString(),v:1});
+  }catch(e){}finally{busy=false}
+ }
+ function watch(){
+  clearTimeout(wt);
+  wt=setTimeout(async()=>{try{
+   if(!ok()||Notification.permission!=="granted"||!AL||!Array.isArray(AL.up))return;
+   const o={};let n=0;
+   AL.up.forEach(x=>{if(x&&x.id&&typeof x.d==="string"&&x.d.length===10){o[key(x.id)]={n:String(x.n||""),d:x.d};n++}});
+   if(!n)return;
+   const j=JSON.stringify(o);
+   if(j===S("mt:watchsig"))return;
+   if(await put("/watch",o))S("mt:watchsig",j);
+  }catch(e){}},2000);
+ }
+ function go(){try{enableNotif()}catch(e){}reg();watch()}
+ function card(){try{
+  if(!ok()||Notification.permission!=="default"||!ready())return;
+  const p=S("mt:pushopt");
+  if(p==="off"||(p&&(p.v==="off"||(p.v==="later"&&Date.now()-p.t<14*864e5))))return;
+  const a=$("#af");if(!a||$("#hcpc"))return;
+  const c=document.createElement("div"),bs="font:inherit;padding:6px 12px;margin-right:8px;border-radius:8px;border:1px solid currentColor;background:none;color:inherit;cursor:pointer";
+  c.id="hcpc";c.style.cssText="margin:10px 0;padding:12px 14px;border-radius:12px;background:rgba(127,127,127,.14)";
+  c.innerHTML='<b>Get notified when a date changes</b><div style="opacity:.75;margin:2px 0 10px">Even when the app is closed.</div><button id="hcpy" style="'+bs+'">Turn on</button><button id="hcpn" style="'+bs+'">Not now</button>';
+  a.insertAdjacentElement("afterend",c);
+  $("#hcpy").onclick=()=>{try{Promise.resolve(Notification.requestPermission()).then(r=>{c.remove();if(r==="granted")go()}).catch(()=>c.remove())}catch(e){c.remove()}};
+  $("#hcpn").onclick=()=>{S("mt:pushopt",{v:"later",t:Date.now()});c.remove()};
+ }catch(e){}}
+ function after(){try{watch();card()}catch(e){}}
+ try{S("mt:visits",(S("mt:visits")||0)+1)}catch(e){}
+ try{
+  const t=()=>{if(touched)return;touched=true;setTimeout(after,Math.max(0,12000-(Date.now()-T0))+50)};
+  ["touchstart","pointerdown","scroll","keydown"].forEach(ev=>window.addEventListener(ev,t,{capture:true,passive:true,once:true}));
+ }catch(e){}
+ try{const r0=render;render=async function(){const x=await r0.apply(this,arguments);try{after()}catch(e){}return x}}catch(e){}
+ try{const e0=enableNotif;enableNotif=function(){const r=e0.apply(this,arguments);try{Promise.resolve(r).then(()=>{reg();watch()}).catch(()=>{})}catch(e){}return r}}catch(e){}
+ try{setInterval(()=>{try{
+  if(!AL||!ok()||Notification.permission!=="granted")return;
+  const l=Array.isArray(AL.up)?AL.up.length:-1;
+  if(AL.up!==lastUp||l!==lastLen){lastUp=AL.up;lastLen=l;if(l>0)watch()}
+ }catch(e){}},3000)}catch(e){}
+ try{setTimeout(()=>{reg();watch()},4000)}catch(e){}
+ return {reg,watch,card};
+})();
 </script></body></html>
