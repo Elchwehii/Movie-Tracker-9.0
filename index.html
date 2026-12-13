@@ -820,7 +820,7 @@ async function upMore(){const a=upFiltered();if((AL.show||U12)>=U30){AL.show=(AL
  const nxt=a.slice(AL.show||U12,U30).filter(o=>o.t=="F"&&o.d&&o.d.length==10);if(nxt.length)await rdAll(nxt);
  AL.show=U30;if(location.hash=="#a-up"&&$("#ul")){const y=scrollY;aUpList(true);scrollTo(0,y);tick()}}
 function upIdle(){idle(()=>{if(location.hash!="#a-up"||!$("#ul")||(AL.show||U12)>=U30)return;upMore()},2200)}
-function upChange(){AL.show=U12;$("#af").innerHTML=upChips();$("#ah").innerHTML=upHero();aUpList();tick()}
+function upChange(){AL.show=U12;$("#af").innerHTML=upChips();$("#ah").innerHTML=upHero();aUpList();tick();upIdle()}
 function aUp(){AL.show=U12;if(F.at=="A")F.at="";return`<div class="filters" id="af">${upChips()}</div><div id="ah">${upHero()}</div>${legend()}<h3>Most anticipated, in date order</h3><p class="dim" id="ucount" style="margin-bottom:8px"></p><div id="ul"></div><button class="chip" id="more" hidden style="margin:8px auto;display:block">Show more</button>`}
 const aList=()=>{const v=Object.values(LST),w=v.filter(x=>x.w&&!x.s).sort(byRel),s=v.filter(x=>x.s);return`<h3>Watchlist</h3><div id="lw" class="lst" data-e="Tap ★ on any title to save it here.">${w.map(arow).join("")}</div><h3>Watched</h3><div id="ls" class="lst" data-e="Nothing marked watched yet.">${s.map(arow).join("")}</div>`};
 async function refresh(){if(tm.force)AL={};if(!KEY())return;prune();
