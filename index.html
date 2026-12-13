@@ -168,7 +168,7 @@ function pfReq(){PF.req++;if(PF.fp)PF.after++;pfUpd()}
 function pfScan(){if(!PFON)return;const ul=document.querySelector("#ul"),box=ul||document.querySelector("#list");
  if(!box){pfUpd();return}const n=box.querySelectorAll(".row").length,now=performance.now();
  if(!PF.r12&&n>=12)PF.r12=now;
- const total=ul?upFiltered().length:LIBL.length,done=ul?(!!AL.up&&!AL.loading&&n>=Math.min(total,AL.show||0)):(LIBI>=LIBL.length);
+ const total=ul?upList().length:LIBL.length,done=ul?(!!AL.up&&!AL.loading&&n>=Math.min(total,AL.show||0)):(LIBI>=LIBL.length);
  if(!PF.full&&n>0&&done)PF.full=now;pfUpd()}
 /* ---- region dates: at most 6 in flight ---- */
 const RDMAX=6,RDQ=[];let RDA=0;
@@ -417,7 +417,7 @@ function myRateHTML(o){if(isUp(o))return'<p class="dim" style="font-size:12px;ma
 function rel(i){const up=isUp(i),L=i.d.length;if(L==10){const n=calDays(i.d);return{up,t:relT(n)}}return up?{up,t:"Expected "+dmy(i.d)}:{up,t:relT(Math.round((tg(i)-new Date())/864e5))}}
 const gcal=i=>{const e=new Date(tg(i).getTime()+864e5);return"https://calendar.google.com/calendar/render?action=TEMPLATE&text="+encodeURIComponent(i.n+" (release)")+"&dates="+i.d.replace(/-/g,"")+"/"+e.getFullYear()+pad(e.getMonth()+1)+pad(e.getDate())};
 function row(i){const r=rel(i),L=i.d.length,w=W.has(i.id),x=items.indexOf(i);
- return`<div class="row ${i.t=="F"?"mv":"sr"}${w?" seen":""}" data-x="${x}" role="button" tabindex="0"><div class="dt"><b>${L==10?tg(i).getDate():"–"}</b><span>${L==4?i.d:fmt(i,{month:"short",year:"numeric"})}</span></div>
+ return`<div class="row ${i.t=="F"?"mv":"sr"}${w?" seen":""}" data-x="${x}" role="button" tabindex="0"><div class="dt"><b>${L==10?tg(i).getDate():"–"}</b><span>${L==4?i.d:dmy(i.d.slice(0,7))}</span></div>
  <div class="mid"><h4>${nm(i)}</h4>${i.u!="M"?`<i class="tag">${UN[i.u]}</i>`:""}${REM[i.id]?'<i class="tag new">🔔</i>':""}${RATE[i.id]?`<i class="tag new">★ ${RATE[i.id]}/10</i>`:""}${i.rg?`<i class="tag new">Release date in ${esc(mkName(i.rg))}</i>`:""}${i.live?'<i class="tag new">New</i>':""}${i.upd?'<i class="tag new">Date updated</i>':""}</div>
  <div class="rt"><span class="rel${r.up?" up":""}">${r.t}</span>${r.up?(L==10?`<a href="${gcal(i)}" target="_blank" rel="noopener" title="Add to calendar" aria-label="Add to calendar: ${esc(i.n)}">📅</a>`:""):`<button class="chk${w?" on":""}" data-w="${x}" title="Mark watched" aria-label="Mark watched: ${esc(i.n)}" aria-pressed="${w?"true":"false"}">✓</button>`}</div></div>`}
 function stats(){const rl=items.filter(i=>i.u=="M"&&!isUp(i)),w=rl.filter(i=>W.has(i.id)).length,p=rl.length?w/rl.length:0,C=2*Math.PI*44;
@@ -592,7 +592,7 @@ function personHTML(p){const cr=((p.combined_credits&&p.combined_credits.cast)||
  for(const c of cr.slice().sort((a,b)=>String(b.release_date||b.first_air_date||"").localeCompare(String(a.release_date||a.first_air_date||"")))){const k=c.media_type+c.id;if(seen.has(k))continue;seen.add(k);list.push(c)}
  const rows=list.slice(0,40).map(c=>crowHTML(cv(c,c.media_type=="movie"?"F":"S"))).join("");
  const img=p.profile_path?IMG(p.profile_path,"w185"):"";
- const sub=[p.known_for_department||"Acting",p.birthday?"born "+p.birthday:""].filter(Boolean).join(" · ");
+ const sub=[p.known_for_department||"Acting",p.birthday?"born "+dmy(p.birthday):""].filter(Boolean).join(" · ");
  return`<button class="sx" id="sclose" aria-label="Close">✕</button><div class="sh-in" style="padding-top:24px">${backBtn()}
  <div class="perhead">${img?`<img class="perimg" src="${img}" alt="">`:'<div class="perimg"></div>'}<div><h2>${esc(p.name||"")}</h2><p class="dim" style="font-size:13px">${esc(sub)}</p></div></div>
  <h3>Known for</h3><div class="perlist">${rows||'<p class="dim">No credits listed.</p>'}</div></div>`}
@@ -652,7 +652,7 @@ async function bkRestore(f){const txt=await f.text();let j;try{j=JSON.parse(txt)
  return"Restored "+bkSay(c)+".";
 }
 const setView=()=>`<div class="sethead"><button class="back" id="setback" aria-label="Back">←</button><h2>Settings</h2></div>`+themeSec()+regionSec()+yirSec()+notifSec()+installSec()+`<section class="setup"><h3>Data</h3><div class="filters"><button class="chip" id="refnow">Refresh now</button>${KEY()?`<button class="chip" id="rmkey">Remove key</button>`:""}<button class="chip" id="rmdata">Reset my lists</button></div><div class="filters" style="margin-top:8px"><button class="chip" id="bkexport">Export my data</button><button class="chip" id="bkimport">Restore from file</button></div><input type="file" id="bkfile" accept="application/json,.json" hidden><p class="dim" id="datamsg" role="status" aria-live="polite" style="margin-top:8px;font-size:12px"></p><p class="dim" style="font-size:12px">A backup is one JSON file with your watchlist, lists, ratings, reminders and settings. It never includes your TMDB or OMDb keys.</p><p class="dim" style="margin-top:8px;font-size:12px">This product uses the TMDB API but is not endorsed or certified by TMDB. Marvel titles also come from a built-in list, so that section works without a key.</p></section>`+advSec()+aboutSec();
-const APPV="9.4.1";const aboutSec=()=>`<section class="setup"><h3>About</h3><p class="dim">Harry’s Chamber · version ${APPV}</p><h4 style="margin-top:10px">What’s new</h4><ul class="dim" style="padding-left:18px;font-size:13px"><li>Skeleton loading screens, so lists never flash empty</li><li>Story order and “Where to watch” in the detail sheet</li><li>Steadier Upcoming ranking and a single status line</li><li>Region-matched release dates and clearer news</li></ul></section>`;
+const APPV="9.4.2";const aboutSec=()=>`<section class="setup"><h3>About</h3><p class="dim">Harry’s Chamber · version ${APPV}</p><h4 style="margin-top:10px">What’s new</h4><ul class="dim" style="padding-left:18px;font-size:13px"><li>Skeleton loading screens, so lists never flash empty</li><li>Story order and “Where to watch” in the detail sheet</li><li>Steadier Upcoming ranking and a single status line</li><li>Region-matched release dates and clearer news</li></ul></section>`;
 let ADVO=0;const advSec=()=>`<details class="setup adv" id="adv"${ADVO?" open":""}><summary>Advanced</summary>${setup()+omdbSec()+mdbSec()+connSec()}</details>`;
 addEventListener("toggle",e=>{if(e.target.id=="adv")ADVO=e.target.open},true);
 async function allView(v){if(v=="a-list")return aList();if(!KEY())return setup();
@@ -819,17 +819,19 @@ async function loadUp(){const m=(p,c,e)=>tm(p,{sort_by:"popularity.desc",include
  return AL.up}
 const upFiltered=()=>{const t=todayS();return AL.up.filter(i=>(!F.at||(F.at=="A"?i.a:F.at=="F"?i.t=="F"&&!i.a:i.t=="S"&&!i.a))&&i.d>=t)};
 function upPatch(){let ch=0;document.querySelectorAll("#ul .row[data-r]").forEach(r=>{const o=REG[r.dataset.r];if(o&&r.dataset.d!=o.d){r.outerHTML=arow(o);ch=1}});if(ch&&$("#ah")&&location.hash=="#a-up"){$("#ah").innerHTML=upHero();tick()}return ch}
-function upMeta(){if(!$("#ucount")||!AL.up)return;const a=upFiltered(),n=AL.show||U12;$("#ucount").textContent=Math.min(n,a.length)+" of "+a.length+" upcoming titles"+(AL.loading?" · loading more…":"");const b=$("#more");if(b){const st=AL.show||U12,rm=Math.max(0,a.length-(st>=U30?n:U30));b.hidden=st<U30||rm<=0;b.textContent="Show more ("+rm+" more)"}}
+function upMeta(){if(!$("#ucount")||!AL.up)return;const a=upList(),n=AL.show||U12;$("#ucount").textContent=Math.min(n,a.length)+" of "+a.length+" upcoming titles"+(AL.loading?" · loading more…":"");const b=$("#more");if(b){const st=AL.show||U12,rm=Math.max(0,a.length-(st>=U30?n:U30));b.hidden=st<U30||rm<=0;b.textContent="Show more ("+rm+" more)"}}
 const upChips=()=>chip("at","","All")+chip("at","F","Movies")+chip("at","S","Series");
-const upHero=()=>{const nx=upFiltered().find(i=>i.d.length==10&&i.d>=todayS()&&!junkT(i.n));return nx?heroOf(nx,(nx.t=="F"?"Movie":"Series")+(nx.rg?" · Release date in "+mkName(nx.rg):"")):""};
-function aUpList(append){const a=upFiltered(),h=$("#ul"),n=AL.show||U12;
+const upHeroItem=()=>upFiltered().find(i=>i.d.length==10&&i.d>=todayS()&&!junkT(i.n));
+const upList=()=>{const a=upFiltered(),h=upHeroItem();return h?a.filter(i=>i!==h):a};
+const upHero=()=>{const nx=upHeroItem();return nx?heroOf(nx,(nx.t=="F"?"Movie":"Series")+(nx.rg?" · Release date in "+mkName(nx.rg):"")):""};
+function aUpList(append){const a=upList(),h=$("#ul"),n=AL.show||U12;
  if(append&&AL.rv===AL.v&&h._n!=null)fillGroups(h,a,h._n,n,arow);else{h.innerHTML="";h._k=h._t=null;fillGroups(h,a,0,n,arow);if(!a.length)h.innerHTML='<div class="empty">Nothing found.</div>'}
  h._n=Math.min(n,a.length);AL.rv=AL.v;upMeta();upSentinel(h,a);pfScan()}
 let UOBS=null;
 function upSentinel(h,a){if(UOBS){UOBS.disconnect();UOBS=null}const o=h.querySelector(".sent");if(o)o.remove();
  if((AL.show||U12)>=U30||!a.length)return;h.insertAdjacentHTML("beforeend",'<div class="sent"></div>');
  UOBS=new IntersectionObserver(es=>{if(es[0].isIntersecting){if(UOBS)UOBS.disconnect();UOBS=null;upMore()}},{rootMargin:"700px"});UOBS.observe(h.lastElementChild)}
-async function upMore(){const a=upFiltered();if((AL.show||U12)>=U30){AL.show=(AL.show||U30)+30;aUpList(true);return}
+async function upMore(){const a=upList();if((AL.show||U12)>=U30){AL.show=(AL.show||U30)+30;aUpList(true);return}
  const nxt=a.slice(AL.show||U12,U30).filter(o=>o.t=="F"&&o.d&&o.d.length==10);if(nxt.length)await rdAll(nxt);
  AL.show=U30;if(location.hash=="#a-up"&&$("#ul")){const y=scrollY;aUpList(true);scrollTo(0,y);tick()}}
 function upIdle(){idle(()=>{if(location.hash!="#a-up"||!$("#ul")||(AL.show||U12)>=U30)return;upMore()},2200)}
