@@ -1,7 +1,7 @@
 /* Harry’s Chamber service worker.
    Navigations go to the network first, so a new deploy is picked up on the next open; the saved shell is the
    offline fallback. Static assets are served from the cache and refreshed in the background. */
-const C="mt-v25",A=["./","index.html","manifest.webmanifest","icon-192.png","icon-512.png"];
+const C="mt-v26",A=["./","index.html","manifest.webmanifest","icon-192.png","icon-512.png"];
 const OK=["index.html","manifest.webmanifest","icon-192.png","icon-512.png"],base=u=>new URL(u,location.href).pathname.split("/").pop()||"index.html";
 const clean=async r=>r.redirected?new Response(await r.blob(),{status:200,headers:{"content-type":r.headers.get("content-type")||"text/html"}}):r;
 self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>Promise.all(A.map(u=>fetch(new Request(u,{cache:"reload"})).then(async r=>{if(r.ok)await c.put(u,await clean(r))}).catch(()=>{})))).then(()=>self.skipWaiting())));
