@@ -101,7 +101,7 @@ header{gap:8px;flex-wrap:nowrap;min-width:0;margin-bottom:12px}header>*{flex:non
 .skr .smid{flex:1;min-width:0;display:flex;flex-direction:column;gap:7px}
 .skb{display:block;border-radius:6px;background:linear-gradient(90deg,color-mix(in srgb,var(--tx) 7%,var(--card)),color-mix(in srgb,var(--tx) 15%,var(--card)),color-mix(in srgb,var(--tx) 7%,var(--card)));background-size:200% 100%;animation:shm 1.2s linear infinite}
 .skacts{display:flex;justify-content:flex-end;gap:8px;margin-top:auto;padding-top:4px}.skacts .skb{width:36px;height:36px;border-radius:50%}
-.skhero{display:flex;flex-direction:column;min-height:354px}.skhero .skb{background:linear-gradient(90deg,#ffffff24,#ffffff42,#ffffff24);background-size:200% 100%}
+.skhero{display:flex;flex-direction:column;min-height:336px}.skhero .skb{background:linear-gradient(90deg,#ffffff24,#ffffff42,#ffffff24);background-size:200% 100%}
 /* header on phones, chip scroll hints */
 header{flex-wrap:wrap;row-gap:8px}header h2{display:block!important;flex:1 1 0;min-width:0;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.logo{display:block!important;width:30px;height:30px}
 header .gear{width:44px;height:44px;font-size:20px;display:flex;align-items:center;justify-content:center;border-radius:50%;padding:0}
@@ -432,7 +432,7 @@ function fillGroups(host,list,from,to,fn){const o=host.querySelector(".sent");if
  for(let i=from;i<to&&i<list.length;i++){const it=list[i],k=mkey(it);if(k!==key){if(buf&&tl){tl.insertAdjacentHTML("beforeend",buf);buf=""}host.insertAdjacentHTML("beforeend",`<h4 class="mh">${k}</h4><div class="tl"></div>`);tl=host.lastElementChild;key=k}buf+=fn(it)}
  if(buf&&tl)tl.insertAdjacentHTML("beforeend",buf);host._k=key;host._t=tl}
 let LIBL=[],LIBI=0,LIO=null,QT;
-function list(){const h=$("#list");if(!h)return;const q=F.q.toLowerCase();LIBL=items.filter(i=>!isUp(i)&&(!F.t||i.t==F.t)&&(!F.u||i.u==F.u)&&(!F.p||i.p==+F.p)&&i.n.toLowerCase().includes(q)).sort(ORD=="story"?byStory:byRel);
+function list(){const h=$("#list");if(!h)return;const q=norm(F.q);LIBL=items.filter(i=>!isUp(i)&&(!F.t||i.t==F.t)&&(!F.u||i.u==F.u)&&(!F.p||i.p==+F.p)&&norm(i.n).includes(q)).sort(ORD=="story"?byStory:byRel);
  if(LIO)LIO.disconnect();h.innerHTML="";h._k=h._t=null;LIBI=0;if(!LIBL.length){h.innerHTML='<div class="empty">Nothing found.</div>';return}libMore(h,40)}
 function libMore(h,n){fillGroups(h,LIBL,LIBI,LIBI+n,row);LIBI=Math.min(LIBL.length,LIBI+n);
  if(LIBI<LIBL.length){h.insertAdjacentHTML("beforeend",'<div class="sent"></div>');if(LIO)LIO.disconnect();LIO=new IntersectionObserver(es=>{if(es[0].isIntersecting)libMore(h,40)},{rootMargin:"700px"});LIO.observe(h.lastElementChild)}pfScan()}
@@ -449,7 +449,7 @@ let ROUTES=S("mt:routes")||{},LASTERR="",FRESH=0,STALE=0,ACT=0;const WQ=[];
 async function fetchNoVpn(url,headers){const host=new URL(url).host,first=ROUTES[host]||0,order=[first,...PX.map((_,i)=>i).filter(i=>i!=first)],errs=[];
  for(const i of order){pfReq();try{const r=await fetch(PX[i](url),{headers,signal:AbortSignal.timeout?AbortSignal.timeout(i==0?5000:9000):undefined});
    if(r.ok){if(ROUTES[host]!=i){ROUTES[host]=i;S("mt:routes",ROUTES)}LASTERR="";return r}
-   if(r.status==401||r.status==404){const er=new Error("HTTP "+r.status);er.final=1;throw er}errs.push(RN[i]+": HTTP "+r.status)}
+   if(r.status==401||r.status==404){if(r.status==401)LASTERR=RN[i]+": HTTP 401";const er=new Error("HTTP "+r.status);er.final=1;throw er}errs.push(RN[i]+": HTTP "+r.status)}
   catch(e){if(e.final)throw e;errs.push(RN[i]+": "+(e&&e.name=="TimeoutError"?"timeout":"blocked"))}}
  LASTERR=errs.join(" · ");throw new Error(LASTERR)}
 /* Cached answers are only reused if they were fetched since the app was opened (or refreshed) */
@@ -533,10 +533,11 @@ function regionDate(rd,reg,g){const R=(rd&&rd.results)||[],MENA=["EG","SA","AE",
 async function regionPass(){const reg=region(),t=todayS();
  await rdAll(items.filter(i=>i.t=="F"&&i.tmdb&&i.d.length==10&&i.d>t).slice(0,30));syncDates();
  items.sort((a,b)=>a.k<b.k?-1:a.k>b.k?1:0)}
-const regionSec=()=>`<section class="setup"><h3>Release dates for your country</h3><p class="dim" style="font-size:13px;margin-bottom:8px">Cinema dates differ by country. Upcoming Marvel movies use this country’s date when it’s available. Now: ${region()}.</p><select class="in" id="region">${REGIONS.map(([c,n])=>`<option value="${c}"${(S("mt:region")||"auto")==c?" selected":""}>${n}</option>`).join("")}</select></section>`;
+const regionNote=()=>`Cinema dates differ by country. Upcoming Marvel movies use this country’s date when it’s available. Now: ${region()}.`;
+const regionSec=()=>`<section class="setup"><h3>Release dates for your country</h3><p class="dim" id="regn" style="font-size:13px;margin-bottom:8px">${regionNote()}</p><select class="in" id="region">${REGIONS.map(([c,n])=>`<option value="${c}"${(S("mt:region")||"auto")==c?" selected":""}>${n}</option>`).join("")}</select></section>`;
 /* ---- swipe down to refresh the data (no page reload, no welcome animation) ---- */
 const ptrEl=$("#ptr");let PT={y:0,on:0,dy:0};
-function showPtr(on){ptrEl.classList.remove("drag");ptrEl.classList.toggle("busy",!!on);ptrEl.style.transform=on?"translate(-50%,14px)":"translate(-50%,-70px)"}
+function showPtr(on){ptrEl.classList.remove("drag");ptrEl.classList.toggle("busy",!!on);ptrEl.style.transform=on?(matchMedia("(max-width:640px)").matches?"translate(-50%,-70px)":"translate(-50%,14px)"):"translate(-50%,-70px)"}
 addEventListener("touchstart",e=>{if(scrollY<=0&&e.touches.length==1&&!SH.classList.contains("on")&&!RF){PT={y:e.touches[0].clientY,on:1,dy:0};ptrEl.classList.add("drag")}},{passive:true});
 addEventListener("touchmove",e=>{if(!PT.on)return;const dy=e.touches[0].clientY-PT.y;if(dy<=0||scrollY>0){PT.dy=0;ptrEl.style.transform="translate(-50%,-70px)";return}PT.dy=Math.min(dy,160);ptrEl.style.transform="translate(-50%,"+Math.round(PT.dy*.45-40)+"px)";ptrEl.firstElementChild.style.transform="rotate("+PT.dy*3+"deg)";ptrEl.classList.toggle("ready",PT.dy>95)},{passive:true});
 addEventListener("touchend",()=>{if(!PT.on)return;const go=PT.dy>95;PT.on=0;ptrEl.classList.remove("drag","ready");if(go)doRefresh(true);else showPtr(0)});
@@ -651,7 +652,7 @@ async function bkRestore(f){const txt=await f.text();let j;try{j=JSON.parse(txt)
  return"Restored "+bkSay(c)+".";
 }
 const setView=()=>`<div class="sethead"><button class="back" id="setback" aria-label="Back">←</button><h2>Settings</h2></div>`+themeSec()+regionSec()+yirSec()+notifSec()+installSec()+`<section class="setup"><h3>Data</h3><div class="filters"><button class="chip" id="refnow">Refresh now</button>${KEY()?`<button class="chip" id="rmkey">Remove key</button>`:""}<button class="chip" id="rmdata">Reset my lists</button></div><div class="filters" style="margin-top:8px"><button class="chip" id="bkexport">Export my data</button><button class="chip" id="bkimport">Restore from file</button></div><input type="file" id="bkfile" accept="application/json,.json" hidden><p class="dim" id="datamsg" role="status" aria-live="polite" style="margin-top:8px;font-size:12px"></p><p class="dim" style="font-size:12px">A backup is one JSON file with your watchlist, lists, ratings, reminders and settings. It never includes your TMDB or OMDb keys.</p><p class="dim" style="margin-top:8px;font-size:12px">This product uses the TMDB API but is not endorsed or certified by TMDB. Marvel titles also come from a built-in list, so that section works without a key.</p></section>`+advSec()+aboutSec();
-const APPV="9.3";const aboutSec=()=>`<section class="setup"><h3>About</h3><p class="dim">Harry’s Chamber · version ${APPV}</p><h4 style="margin-top:10px">What’s new</h4><ul class="dim" style="padding-left:18px;font-size:13px"><li>Skeleton loading screens, so lists never flash empty</li><li>Story order and “Where to watch” in the detail sheet</li><li>Steadier Upcoming ranking and a single status line</li><li>Region-matched release dates and clearer news</li></ul></section>`;
+const APPV="9.4";const aboutSec=()=>`<section class="setup"><h3>About</h3><p class="dim">Harry’s Chamber · version ${APPV}</p><h4 style="margin-top:10px">What’s new</h4><ul class="dim" style="padding-left:18px;font-size:13px"><li>Skeleton loading screens, so lists never flash empty</li><li>Story order and “Where to watch” in the detail sheet</li><li>Steadier Upcoming ranking and a single status line</li><li>Region-matched release dates and clearer news</li></ul></section>`;
 let ADVO=0;const advSec=()=>`<details class="setup adv" id="adv"${ADVO?" open":""}><summary>Advanced</summary>${setup()+omdbSec()+mdbSec()+connSec()}</details>`;
 addEventListener("toggle",e=>{if(e.target.id=="adv")ADVO=e.target.open},true);
 async function allView(v){if(v=="a-list")return aList();if(!KEY())return setup();
@@ -918,7 +919,7 @@ setInterval(()=>{if(!document.hidden)silentAll()},18e5);
 document.addEventListener("keydown",e=>{if(e.key=="Escape")closeInfo()});
 document.addEventListener("keydown",e=>{if(!SH.classList.contains("on")||e.key!="Tab")return;const f=[...SH.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select,textarea,[tabindex]:not([tabindex="-1"])')].filter(x=>x.offsetParent!==null);if(!f.length){e.preventDefault();return}const a=f[0],z=f[f.length-1],cur=document.activeElement;if(e.shiftKey&&(cur===a||!SH.contains(cur))){e.preventDefault();z.focus()}else if(!e.shiftKey&&(cur===z||!SH.contains(cur))){e.preventDefault();a.focus()}});
 document.addEventListener("keydown",e=>{if(e.key!="Enter"&&e.key!=" ")return;const t=e.target;if(!t||!t.closest)return;const rw=t.closest(".row[role=button]");if(rw&&rw===t){e.preventDefault();const o=rw.dataset.x!=null?items[+rw.dataset.x]:REG[rw.dataset.r];if(o)openInfo(o);return}const cr=t.closest(".crow[role=button]");if(cr&&cr===t){e.preventDefault();const o=REG[cr.dataset.r];if(o)openInfo(o)}});
-$("#v").addEventListener("change",async e=>{if(e.target.id=="region"){S("mt:region",e.target.value);FRESH=Date.now();doRefresh(true);return}if(e.target.id=="bkfile"){const f=e.target.files&&e.target.files[0];if(!f)return;let msg;try{msg=await bkRestore(f)}catch(er){msg="Couldn’t restore: "+((er&&er.message)||"the file couldn’t be read")}e.target.value="";await render();const m=$("#datamsg");if(m)m.textContent=msg}});
+$("#v").addEventListener("change",async e=>{if(e.target.id=="region"){S("mt:region",e.target.value);const rp=$("#regn");if(rp)rp.textContent=regionNote();FRESH=Date.now();doRefresh(true);return}if(e.target.id=="bkfile"){const f=e.target.files&&e.target.files[0];if(!f)return;let msg;try{msg=await bkRestore(f)}catch(er){msg="Couldn’t restore: "+((er&&er.message)||"the file couldn’t be read")}e.target.value="";await render();const m=$("#datamsg");if(m)m.textContent=msg}});
 FRESH=Date.now();SIG=sig();welcome();render().then(()=>{setStat();if(PFON)requestAnimationFrame(()=>{if(!PF.fp){PF.fp=performance.now();pfScan();pfUpd()}})});doRefresh(false);
 if("serviceWorker"in navigator&&location.protocol.startsWith("http")){const had=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener("controllerchange",()=>{if(had)$("#upd").hidden=false});addEventListener("load",()=>setTimeout(()=>navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).catch(()=>{}),800))}
 $("#updbtn").onclick=()=>location.reload();
