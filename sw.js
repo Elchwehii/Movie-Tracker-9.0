@@ -1,7 +1,7 @@
 /* Harry’s Chamber service worker.
    Navigations go to the network first, so a new deploy is picked up on the next open; the saved shell is the
    offline fallback. Static assets are served from the cache and refreshed in the background. */
-const C="mt-v21",A=["./","index.html","manifest.webmanifest","icon-192.png","icon-512.png"];
+const C="mt-v22",A=["./","index.html","manifest.webmanifest","icon-192.png","icon-512.png"];
 const OK=["index.html","manifest.webmanifest","icon-192.png","icon-512.png"],base=u=>new URL(u,location.href).pathname.split("/").pop()||"index.html";
 const clean=async r=>r.redirected?new Response(await r.blob(),{status:200,headers:{"content-type":r.headers.get("content-type")||"text/html"}}):r;
 self.addEventListener("install",e=>e.waitUntil(caches.open(C).then(c=>Promise.all(A.map(u=>fetch(new Request(u,{cache:"reload"})).then(async r=>{if(r.ok)await c.put(u,await clean(r))}).catch(()=>{})))).then(()=>self.skipWaiting())));
@@ -24,4 +24,8 @@ async function daily(){const c=await caches.open("mt-data"),r=await c.match("/__
   if(t>=AD(q.d,-o)&&t<=AD(q.d,2)&&!st.sent[k]){st.sent[k]=1;ch=1;await self.registration.showNotification(q.n,{body:o==0?"Out today! 🎬":o==1?"Comes out tomorrow":"Out in "+o+" days ("+DM(q.d)+")",tag:k,icon:"icon-192.png",badge:"icon-192.png"})}}}
  if(ch)await c.put("/__rem",new Response(JSON.stringify(st),{headers:{"content-type":"application/json"}}))}
 self.addEventListener("periodicsync",e=>{if(e.tag=="mt-daily")e.waitUntil(daily())});
-self.addEventListener("notificationclick",e=>{e.notification.close();e.waitUntil(self.clients.matchAll({type:"window"}).then(c=>c.length?c[0].focus():self.clients.openWindow("./")))});
+self.addEventListener("push",e=>{let j={};try{j=e.data?e.data.json():{}}catch(x){try{j={notification:{body:e.data.text()}}}catch(y){j={}}}
+ const n=j.notification||{},d=j.data||{},o={body:n.body||d.body||"",icon:"icon-192.png",badge:"icon-192.png",data:{url:d.url||(j.fcmOptions&&j.fcmOptions.link)||"./"}};
+ if(d.id){o.tag=String(d.id);o.renotify=true}
+ e.waitUntil(self.registration.showNotification(n.title||d.title||"Harry’s Chamber",o))});
+self.addEventListener("notificationclick",e=>{const d=e.notification.data||{},u=d.url||"./";e.notification.close();e.waitUntil(self.clients.matchAll({type:"window",includeUncontrolled:true}).then(l=>{const w=l.find(c=>c.url.indexOf(self.registration.scope)===0&&"navigate" in c);if(u!=="./"&&w)return w.focus().then(()=>w.navigate(new URL(u,self.registration.scope).href)).catch(()=>w.focus());return l.length?l[0].focus():self.clients.openWindow(new URL(u,self.registration.scope).href)}))});
