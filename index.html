@@ -338,16 +338,16 @@ const iscore=i=>(i.d&&i.d.length==10?4:0)+(i.live||i.upd?2:0)+(i.u=="M"?1:0);
 const ikeyU=i=>(i.u||"")+"|"+ikey(i);
 function dedupeItems(l){const b=new Map();for(const i of l){const k=ikeyU(i),c=b.get(k);if(!c||iscore(i)>iscore(c))b.set(k,i)}return l.filter(i=>b.get(ikeyU(i))===i)}
 let RDC=S("mt:rdc")||{};
-let MDT=S("mt:mdt")||{};
+let MDT=S("mt:mdt5")||{};
 function syncDates(){const all=[...items,...(AL.up||[]),...(AL.trend||[]),...(AL.fresh||[]),...(AL.find||[])].filter(o=>o.t=="F"&&o.d&&o.d.length==10),g=new Map();for(const o of all){const k=ikey(o),c=g.get(k);if(!c||(o.rg&&!c.rg))g.set(k,o)}
  for(const o of all){const w=g.get(ikey(o));if(w&&w!==o&&w.d!=o.d&&Math.abs(calDays(w.d)-calDays(o.d))<=45){o.gd=o.gd||o.d;o.d=w.d;o.k=w.d;if(w.rg){o.rg=w.rg}}}
- if(Object.keys(MDT).length)S("mt:mdt",MDT)}
+ if(Object.keys(MDT).length)S("mt:mdt5",MDT)}
 function mdtFix(o){if(!o||o.t!="F"||!o.d||o.d.length!=10)return;const e=MDT[ikey(o)];if(!e||e.reg!=region()||Date.now()-e.t>12096e5||Math.abs(calDays(e.d)-calDays(o.d))>45)return;if(e.d!=o.d){o.gd=o.gd||o.d;o.d=o.k=e.d}o.rg=e.rg}
 function applyMdt(){items.forEach(mdtFix);items.sort((a,b)=>a.k<b.k?-1:a.k>b.k?1:0)}
-function rdApply(o){if(!o||o.t!="F"||!o.d||o.d.length!=10)return;const id=o.tmdb||(/^F\d+$/.test(o.id)?o.id.slice(1):0);if(!id)return;const e=RDC["v4:"+region()+":"+id];if(!e||Date.now()-e.t>864e5)return;const r=e.v;if(r&&r!=o.d){o.gd=o.gd||o.d;o.d=r;o.k=r;o.rg=e.rg||region()}else if(r)o.rg=e.rg||region()}
-async function rdOne(o){if(!o||o.t!="F"||!o.d||o.d.length!=10)return;const id=o.tmdb||(/^F\d+$/.test(o.id)?o.id.slice(1):0);if(!id)return;const reg=region(),key="v4:"+reg+":"+id,c=RDC[key];
+function rdApply(o){if(!o||o.t!="F"||!o.d||o.d.length!=10)return;const id=o.tmdb||(/^F\d+$/.test(o.id)?o.id.slice(1):0);if(!id)return;const e=RDC["v5:"+region()+":"+id];if(!e||Date.now()-e.t>864e5)return;const r=e.v;if(r&&r!=o.d){o.gd=o.gd||o.d;o.d=r;o.k=r;o.rg=e.rg||region()}else if(r)o.rg=e.rg||region()}
+async function rdOne(o){if(!o||o.t!="F"||!o.d||o.d.length!=10)return;const id=o.tmdb||(/^F\d+$/.test(o.id)?o.id.slice(1):0);if(!id)return;const reg=region(),key="v5:"+reg+":"+id,c=RDC[key];
  if(!c||Date.now()-c.t>864e5){try{const x=regionDate(await tm("/movie/"+id+"/release_dates"),reg,o.gd||o.d);RDC[key]={v:x.d||"",rg:x.rg,t:Date.now()};const ks=Object.keys(RDC);if(ks.length>600)delete RDC[ks[0]];S("mt:rdc",RDC)}catch(e){return}}
- const e=RDC[key],r=e.v;if(r&&r!=o.d){o.gd=o.gd||o.d;o.d=r;o.k=r;o.rg=e.rg||reg}else if(r)o.rg=e.rg||reg;if(r){MDT[ikey(o)]={d:r,rg:o.rg,reg,t:e.t};S("mt:mdt",MDT)}syncDates()}
+ const e=RDC[key],r=e.v;if(r&&r!=o.d){o.gd=o.gd||o.d;o.d=r;o.k=r;o.rg=e.rg||reg}else if(r)o.rg=e.rg||reg;if(r){MDT[ikey(o)]={d:r,rg:o.rg,reg,t:e.t};S("mt:mdt5",MDT)}syncDates()}
 let DCH=S("mt:dchg3")||{};
 function trackChanges(){const now=Date.now();let c=0;for(const i of items){const cur=i.gd||i.k||i.d;if(!cur)continue;const r=DCH[i.id];if(!r){DCH[i.id]={d:cur,t:0};c=1;i.upd=0;continue}if(r.d!=cur){DCH[i.id]=r.d.length==10&&cur.length==10?{d:cur,t:now}:{d:cur,t:0};c=1}const t=DCH[i.id].t;i.upd=t&&now-t<=6048e5?1:0}if(c)S("mt:dchg3",DCH)}
 const qs=o=>Math.log10(1+(o.vc||0))*2+Math.log10(1+(o.pp||0)),upCmp=(x,y)=>x.d<y.d?-1:x.d>y.d?1:((x.rl||0)-(y.rl||0))||(qs(y)-qs(x))||(String(x.id)<String(y.id)?-1:String(x.id)>String(y.id)?1:0);
@@ -531,12 +531,12 @@ function regionDate(rd,reg,g){const R=(rd&&rd.results)||[],MENA=["EG","SA","AE",
   const ds=(e.release_dates||[]).filter(r=>r.type==3||r.type==2).map(r=>String(r.release_date).slice(0,10)).sort();
   return ds[0]||null};
  let rg=reg,d=pick(rg);
- if(!d)for(const x of MENA){if(x==reg)continue;d=pick(x);if(d){rg=x;break}}
+ 
  if(!d){rg="US";d=pick("US")}
  return{d:d&&Math.abs(calDays(d)-calDays(g))<=21?d:null,rg:rg}}
 /*ENDREGION*/
 async function regionPass(){const reg=region(),t=todayS();
- const f=items.filter(i=>i.t=="F"&&i.tmdb&&i.d.length==10);const needQ=i=>{const id=i.tmdb||(/^F\d+$/.test(i.id)?i.id.slice(1):0);if(!id)return false;const c=RDC["v4:"+reg+":"+id];return !c||Date.now()-c.t>864e5};const un=f.filter(needQ);await rdAll([...un.filter(i=>i.d>t),...un.filter(i=>i.d<=t).sort((a,b)=>a.d<b.d?1:a.d>b.d?-1:0)].slice(0,60));syncDates();
+ const f=items.filter(i=>i.t=="F"&&i.tmdb&&i.d.length==10);const needQ=i=>{const id=i.tmdb||(/^F\d+$/.test(i.id)?i.id.slice(1):0);if(!id)return false;const c=RDC["v5:"+reg+":"+id];return !c||Date.now()-c.t>864e5};const un=f.filter(needQ);await rdAll([...un.filter(i=>i.d>t),...un.filter(i=>i.d<=t).sort((a,b)=>a.d<b.d?1:a.d>b.d?-1:0)].slice(0,60));syncDates();
  items.sort((a,b)=>a.k<b.k?-1:a.k>b.k?1:0)}
 const regionNote=()=>`Cinema dates differ by country. Upcoming Marvel movies use this country’s date when it’s available. Now: ${region()}.`;
 const regionSec=()=>`<section class="setup"><h3>Release dates for your country</h3><p class="dim" id="regn" style="font-size:13px;margin-bottom:8px">${regionNote()}</p><select class="in" id="region">${REGIONS.map(([c,n])=>`<option value="${c}"${(S("mt:region")||"auto")==c?" selected":""}>${n}</option>`).join("")}</select></section>`;
@@ -657,7 +657,7 @@ async function bkRestore(f){const txt=await f.text();let j;try{j=JSON.parse(txt)
  return"Restored "+bkSay(c)+".";
 }
 const setView=()=>`<div class="sethead"><button class="back" id="setback" aria-label="Back">←</button><h2>Settings</h2></div>`+themeSec()+regionSec()+yirSec()+notifSec()+installSec()+`<section class="setup"><h3>Data</h3><div class="filters"><button class="chip" id="refnow">Refresh now</button>${KEY()?`<button class="chip" id="rmkey">Remove key</button>`:""}<button class="chip" id="rmdata">Reset my lists</button></div><div class="filters" style="margin-top:8px"><button class="chip" id="bkexport">Export my data</button><button class="chip" id="bkimport">Restore from file</button></div><input type="file" id="bkfile" accept="application/json,.json" hidden><p class="dim" id="datamsg" role="status" aria-live="polite" style="margin-top:8px;font-size:12px"></p><p class="dim" style="font-size:12px">A backup is one JSON file with your watchlist, lists, ratings, reminders and settings. It never includes your TMDB or OMDb keys.</p><p class="dim" style="margin-top:8px;font-size:12px">This product uses the TMDB API but is not endorsed or certified by TMDB. Marvel titles also come from a built-in list, so that section works without a key.</p></section>`+advSec()+aboutSec();
-const APPV="9.4.4";const aboutSec=()=>`<section class="setup"><h3>About</h3><p class="dim">Harry’s Chamber · version ${APPV}</p><h4 style="margin-top:10px">What’s new</h4><ul class="dim" style="padding-left:18px;font-size:13px"><li>Skeleton loading screens, so lists never flash empty</li><li>Story order and “Where to watch” in the detail sheet</li><li>Steadier Upcoming ranking and a single status line</li><li>Region-matched release dates and clearer news</li></ul></section>`;
+const APPV="9.4.5";const aboutSec=()=>`<section class="setup"><h3>About</h3><p class="dim">Harry’s Chamber · version ${APPV}</p><h4 style="margin-top:10px">What’s new</h4><ul class="dim" style="padding-left:18px;font-size:13px"><li>Skeleton loading screens, so lists never flash empty</li><li>Story order and “Where to watch” in the detail sheet</li><li>Steadier Upcoming ranking and a single status line</li><li>Region-matched release dates and clearer news</li></ul></section>`;
 let ADVO=0;const advSec=()=>`<details class="setup adv" id="adv"${ADVO?" open":""}><summary>Advanced</summary>${setup()+omdbSec()+mdbSec()+connSec()}</details>`;
 addEventListener("toggle",e=>{if(e.target.id=="adv")ADVO=e.target.open},true);
 async function allView(v){if(v=="a-list")return aList();if(!KEY())return setup();
