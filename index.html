@@ -172,15 +172,182 @@ function pfScan(){if(!PFON)return;const ul=document.querySelector("#ul"),box=ul|
  if(!PF.full&&n>0&&done)PF.full=now;pfUpd()}
 /* ---- region dates: at most 6 in flight ---- */
 const RDMAX=6,RDQ=[];let RDA=0;
+
+/* ===== Claude: performance revision ===== */
+const LZ=new Map(),ROWDIRTY=new Set(),RGATE=new Map();
+let LZT=0,PTM=0,SVT=0,SCAN=0,HSUB="";
+function lazyS(k,v){LZ.set(k,v);if(!LZT)LZT=setTimeout(flushS,1500)}
+function flushS(){clearTimeout(LZT);LZT=0;LZ.forEach((v,k)=>{try{S(k,v)}catch(e){}});LZ.clear()}
+addEventListener("pagehide",flushS);
+addEventListener("visibilitychange",()=>{if(document.hidden)flushS()});
+
+
+addEventListener("pagehide",flushS);
+addEventListener("visibilitychange",()=>{if(document.hidden)flushS()});
+function rdId(o){return o.tmdb||(/^F\d+$/.test(o.id)?o.id.slice(1):0)||MAP[o.id]||0}
+function rdApply(o){
+  const id=rdId(o);if(!id)return false;
+  const reg=region(),e=RDC["v6:"+reg+":"+id];if(!e)return false;
+  const r=e.v;
+  if(r){
+    if(r!=o.d){o.gd=o.gd||o.d;o.d=r;o.k=r}
+    o.rg=e.rg||reg;
+    const k=ikey(o),m=MDT[k];
+    if(!m||m.d!=r||m.t!=e.t){MDT[k]={d:r,rg:o.rg,reg,t:e.t};lazyS("mt:mdt6",MDT)}
+  }
+  return Date.now()-e.t<864e5;
+}
+function regionPending(o){
+  if(!o||o.t!="F"||!o.d||o.d.length!=10)return false;
+  return !rdApply(o)&&!DONE.has(ikey(o));
+}
+async function rdOne(o){
+  if(!o||o.t!="F"||!o.d||o.d.length!=10)return;
+  let id=rdId(o);
+  if(!id){
+    const q=String(o.n).replace(/\(.*?\)/g,"").trim(),y=o.d.slice(0,4);let l=[];
+    try{l=(await tm("/search/movie",{query:q,primary_release_year:y})).results||[]}catch(e){}
+    if(!l.length){try{l=(await tm("/search/movie",{query:q})).results||[]}catch(e){}}
+    const b=l.find(x=>norm(x.title||x.name)==norm(q))||l[0];
+    if(!b)return;
+    id=b.id;MAP[o.id]=id;lazyS("mt:map",MAP);
+  }
+  const reg=region(),key="v6:"+reg+":"+id,c=RDC[key];
+  if(!c||Date.now()-c.t>864e5){
+    try{
+      const x=regionDate(await tm("/movie/"+id+"/release_dates"),reg,o.gd||o.d);
+      RDC[key]={v:x.d||"",rg:x.rg,t:Date.now()};
+
+      const ks=Object.keys(RDC);if(ks.length>600)delete RDC[ks[0]];
+      lazyS("mt:rdc",RDC);
+    }catch(e){} // a stale entry is still applied below
+  }
+  rdApply(o);
+}
+async function rdOneQ(o){
+  if(!o)return;
+  const k=ikey(o),f=RDIN.get(k);
+  if(f){
+    const res=await f.p;
+    if(f.o!==o&&o.t=="F"&&o.d&&o.d.length==10)rdApply(o);
+    return res;
+  }
+  const p=(async()=>{await rdSlot();try{return await rdOne(o)}finally{rdFree()}})();
+  RDIN.set(k,{p,o});
+  try{return await p}finally{RDIN.delete(k)}
+}
+function syncDates(){
+  const all=[...items,...(AL.up||[]),...(AL.trend||[]),...(AL.fresh||[]),...(AL.find||[])].filter(o=>o.t=="F"&&o.d&&o.d.length==10),g=new Map();
+  for(const o of all){rdApply(o);const k=ikey(o),c=g.get(k);if(!c||(o.rg&&!c.rg))g.set(k,o)}
+  for(const o of all){const w=g.get(ikey(o));if(w&&w!==o&&w.d!=o.d){o.gd=o.gd||o.d;o.d=w.d;o.k=w.d;if(w.rg)o.rg=w.rg}}
+  if(Object.keys(MDT).length)lazyS("mt:mdt6",MDT);
+}
+function scanSoon(){if(!SCAN)SCAN=setTimeout(()=>{SCAN=0;visResolve()},50)}
+function ensureRegion(o,el){
+  if(!regionPending(o))return;
+  const key=ikey(o);if(TRIED.has(key))return;
+  if(!(el instanceof Element)){scanSoon();return}
+  const rc=el.getBoundingClientRect();
+  if(!rc.height||rc.top>innerHeight*1.7||rc.bottom<-400)return;
+  TRIED.add(key);RQ[key]=o;
+  if(!RQF){RQF=1;requestAnimationFrame(()=>{RQF=0;flushRegion()})}
+}
+addEventListener("scroll",()=>{clearTimeout(SVT);SVT=setTimeout(visResolve,240)},{passive:true,capture:true});
+function visResolve(){
+  try{
+    document.querySelectorAll(".row[data-r],.row[data-rk],section.hero[data-rk]").forEach(el=>{
+      const o=REG[el.dataset.r||el.dataset.rk];if(o)ensureRegion(o,el);
+    });
+  }catch(e){console.warn(e)}
+}
+
+function patchRows(keys){keys.forEach(k=>ROWDIRTY.add(k));if(!PTM)PTM=setTimeout(runPatch,150)}
+function swapRow(r,o){
+  try{
+    const t=document.createElement("template");
+    t.innerHTML=(r.matches("section.hero")?heroOf(o,HSUB):r.dataset.rk!=null?row(o):arow(o)).trim();
+    const n=t.content.firstElementChild;
+    if(n&&!r.isEqualNode(n)){r.replaceWith(n);return 1}
+  }catch(e){console.warn(e)}
+  return 0;
+}
+function runPatch(){
+  PTM=0;
+  const keys=new Set(ROWDIRTY);ROWDIRTY.clear();let ch=0;
+  document.querySelectorAll(".row[data-r],.row[data-rk],section.hero[data-rk]").forEach(el=>{
+    const o=REG[el.dataset.r||el.dataset.rk];
+    if(o&&keys.has(ikey(o)))ch|=swapRow(el,o);
+  });
+  if(ch){tick();pfScan()}
+}
+async function fetchNoVpn(url,headers){
+  const host=new URL(url).host;
+  if(ROUTES[host]!=null)return _fetchRoute(url,headers);
+  if(RGATE.has(host)){await RGATE.get(host);return _fetchRoute(url,headers)}
+  let done;RGATE.set(host,new Promise(r=>done=r));
+  try{return await _fetchRoute(url,headers)}
+  finally{RGATE.delete(host);done()}
+}
+async function refresh(){if(tm.force)AL={};if(!KEY())return;prune();
+ try{const q=(p,e)=>tm(p,{with_companies:"420|7505",without_genres:"99",...e}),mo={sort_by:"primary_release_date.asc","primary_release_date.gte":off(-30)},to={sort_by:"first_air_date.asc","first_air_date.gte":off(-30)};
+  const[a,b,c,d]=await Promise.all([q("/discover/movie",{...mo,page:1}),q("/discover/movie",{...mo,page:2}),q("/discover/tv",{...to,page:1}),q("/discover/tv",{...to,page:2})]);
+  const t0=todayS(),it=mergeMarvel(BASE,[...a.results,...b.results],[...c.results,...d.results],t0);items=it;
+  let sh=null;try{sh=await q("/discover/tv",{"air_date.gte":off(0),"air_date.lte":off(730),sort_by:"popularity.desc"})}catch(e){}
+  await regionPass();
+  try{await seasonsNow(sh)}catch(e){console.warn(e)}
+  applyMdt();items=dedupeItems(items).map(fuzz);trackChanges()}catch(e){}}
+function row(i){mdtFix(i);REG[i.id]=i;const pend=regionPending(i);ensureRegion(i);const r=rel(i),L=i.d.length,w=W.has(i.id),x=items.indexOf(i);
+ return`<div class="row ${i.t=="F"?"mv":"sr"}${w?" seen":""}" data-x="${x}" data-rk="${esc(i.id)}" role="button" tabindex="0"><div class="dt">${pend?`<i class="skb" style="display:block;width:24px;height:15px;margin:0 auto 6px"></i><i class="skb" style="display:block;width:34px;height:9px;margin:0 auto"></i>`:`<b>${L==10?tg(i).getDate():"–"}</b><span>${L==4?i.d:dmy(i.d.slice(0,7))}</span>`}</div>
+ <div class="mid"><h4>${nm(i)}</h4>${i.u!="M"?`<i class="tag">${UN[i.u]}</i>`:""}${REM[i.id]?'<i class="tag new">🔔</i>':""}${RATE[i.id]?`<i class="tag new">★ ${RATE[i.id]}/10</i>`:""}${!pend&&i.rg?`<i class="tag new">Release date in ${esc(mkName(i.rg))}</i>`:""}${i.live?'<i class="tag new">New</i>':""}${i.upd?'<i class="tag new">Date updated</i>':""}</div>
+ <div class="rt"><span class="rel${r.up?" up":""}">${pend?"":r.t}</span>${(r.up&&!pend)?(L==10?`<a href="${gcal(i)}" target="_blank" rel="noopener" title="Add to calendar" aria-label="Add to calendar: ${esc(i.n)}">📅</a>`:""):`<button class="chk${w?" on":""}" data-w="${x}" title="Mark watched" aria-label="Mark watched: ${esc(i.n)}" aria-pressed="${w?"true":"false"}">✓</button>`}</div></div>`}
+function arow(i){mdtFix(i);REG[i.id]=i;const pend=regionPending(i);ensureRegion(i);const L=LST[i.id]||{},ex=i.d&&i.d.length==10,r=ex&&!pend?rel(i):{up:0,t:""},yr=i.d&&!pend?i.d.slice(0,4):"",bs=String(i.id).replace(/^S(\d+)s\d+$/,"S$1"),ns=i.s>=2&&bs!=i.id&&LST[bs]&&(LST[bs].w||LST[bs].s);
+ const date=pend?'<i class="skb" style="display:inline-block;width:76px;height:12px;vertical-align:-2px"></i>':ex?dmy(i.d):i.d?"Expected "+dmy(i.d):"Date TBA";
+ const market=pend?"":i.rg?`<i class="tag new">Release date in ${esc(mkName(i.rg))}</i>`:ex&&i.d>=todayS()?'<i class="tag">Global date</i>':"";
+ return`<div class="row ac ${i.t=="F"?"mv":"sr"}" data-r="${i.id}" data-d="${i.d}" role="button" tabindex="0">${i.img?`<img class="th" loading="lazy" fetchpriority="low" width="46" height="68" alt="" src="${IMG(i.img,"w92")}" data-tp="${i.img}" data-sz="w92" decoding="async">`:'<div class="th"></div>'}<div class="mid"><div class="bdg${r.up?" up":""}">${date}${r.t?` · <span class="rel${r.up?" up":""}">${r.t}</span>`:""}</div><h4 dir="auto">${nm(i)}</h4><div class="tg"><i class="tag">${i.t=="F"?"Movie":"Series"}</i>${yr?`<i class="tag">${yr}</i>`:""}${i.t=="S"&&pidOf(i)&&epCount(pidOf(i))?`<i class="tag new">${epProg(pidOf(i))}</i>`:""}${ns?'<i class="tag new">New season · in My List</i>':""}${REM[i.id]?'<i class="tag new">🔔</i>':""}${RATE[i.id]?`<i class="tag new">★ ${RATE[i.id]}/10</i>`:""}${market}</div><p class="ov" dir="auto">${esc(i.ov)}</p><div class="acts">${r.up&&ex?`<a href="${gcal(i)}" target="_blank" rel="noopener" title="Add to calendar" aria-label="Add to calendar: ${esc(i.n)}">📅</a>`:""}<button class="chk${L.w?" on":""}" data-a="w:${i.id}" title="Watchlist" aria-label="Watchlist: ${esc(i.n)}" aria-pressed="${L.w?"true":"false"}">★</button><button class="chk${L.s?" on":""}" data-a="s:${i.id}" title="Watched" aria-label="Watched: ${esc(i.n)}" aria-pressed="${L.s?"true":"false"}">✓</button></div></div></div>`}
+function heroOf(nx,sub){mdtFix(nx);REG[nx.id]=nx;HSUB=sub;const pend=regionPending(nx);ensureRegion(nx);
+ return`<section class="hero" data-rk="${esc(nx.id)}"><small>NEXT RELEASE</small><h1>${nm(nx)}</h1><p><span id="hdate">${pend?'<i class="skb" style="display:inline-block;width:76px;height:14px;vertical-align:-2px"></i>':dmy(nx.d)}</span>${pend?"":" · "+sub}</p>${pend?'<div class="cd"></div>':`<div class="cd" id="cd" data-id="${esc(nx.id)}" data-d="${nx.d}"></div><a class="btn" href="${gcal(nx)}" target="_blank" rel="noopener">📅 Add to calendar</a>`}</section>`}
+function marvelView(v){applyMdt();syncDates();items.sort((a,b)=>a.k<b.k?-1:a.k>b.k?1:0);const up=items.filter(isUp),rl=items.filter(i=>!isUp(i)).reverse();
+ if(v=="m-up")return`<h3>Upcoming timeline</h3><p class="dim" style="margin-bottom:10px">What’s next, soonest first. Dates can change; tap 📅 to add one to your calendar. Released titles are in Library.</p>${legend()}${groupRows(up,row)}`;
+ if(v=="m-lib")return`<h3>Library</h3><p class="dim" style="margin-bottom:10px">Every title already released. Search, filter by universe or phase, and tick what you’ve watched. Upcoming titles are in Upcoming.</p><div class="ordseg" style="display:flex;gap:8px;margin-bottom:10px"><button class="chip${ORD=="rel"?" on":""}" data-ord="rel" aria-pressed="${ORD=="rel"?"true":"false"}">Release order</button><button class="chip${ORD=="story"?" on":""}" data-ord="story" aria-pressed="${ORD=="story"?"true":"false"}">Story order</button></div>${ORD=="story"?'<p class="dim" style="font-size:12px;margin:-2px 0 10px">Story order covers MCU films only; everything else follows in release order.</p>':""}<div class="filters"><input class="in" id="q" placeholder="Search titles" value="${esc(F.q)}"></div><div id="lf">${libFilters()}</div>${legend()}<div id="list"></div>`;
+ return note()+hero()+weekSec()+`<h3>Coming up</h3>${up.filter(i=>{const h=heroPick();return !h||ikey(i)!==ikey(h)}).slice(0,6).map(row).join("")}${stats()}<h3>Recently released</h3>${rl.filter(i=>i.u=="M").slice(0,5).map(row).join("")}`}
+function rdDone(l){
+  l.forEach(o=>DONE.add(ikey(o)));
+  try{applyMdt();syncDates()}catch(e){console.warn(e)}
+  patchRows(new Set(l.map(ikey)));
+}
+async function flushRegion(){
+  const known=i=>!!(i.tmdb||(/^F\d+$/.test(i.id)?i.id.slice(1):0)||MAP[i.id]);
+  const l=Object.values(RQ).sort((a,b)=>known(b)-known(a)).slice(0,6);
+  if(!l.length)return;
+  for(const k in RQ)if(l.includes(RQ[k]))delete RQ[k]; // the rest stay queued
+  try{await rdAll(l)}catch(e){console.warn(e)}
+  rdDone(l);
+  if(Object.keys(RQ).length&&!RQF){RQF=1;requestAnimationFrame(()=>{RQF=0;flushRegion()})}
+}
+async function regionPass(){
+  const h=heroPick();
+  if(h&&regionPending(h)){await rdAll([h]);rdDone([h])}
+  else syncDates();
+  items.sort((a,b)=>a.k<b.k?-1:a.k>b.k?1:0);
+}
+function upPatch(){
+  let ch=0;
+  document.querySelectorAll("#ul .row[data-r]").forEach(r=>{const o=REG[r.dataset.r];if(o)ch|=swapRow(r,o)});
+  if(ch&&$("#ah")&&location.hash=="#a-up"){$("#ah").innerHTML=upHero();tick()}
+  return ch;
+}
+async function seasonsNow(sh){
+  const d=await Promise.all((sh&&sh.results||[]).slice(0,15).map(r=>tm("/tv/"+r.id).catch(()=>null)));
+  const l=d.filter(Boolean);
+  if(l.length)items=applySeasons(items,l,todayS());
+}
+/* ===== end Claude ===== */
+
 const rdSlot=()=>{if(RDA<RDMAX){RDA++;return Promise.resolve()}return new Promise(r=>RDQ.push(r))};
 const rdFree=()=>{RDA--;const n=RDQ.shift();if(n)n()};
 const RDIN=new Map();
-async function rdOneQ(o){const k=ikey(o);if(RDIN.has(k))return RDIN.get(k);const p=(async()=>{await rdSlot();try{return await rdOne(o)}finally{rdFree()}})();RDIN.set(k,p);try{return await p}finally{RDIN.delete(k)}}
-/* batched localStorage writes: one write per key per 1.5s instead of one per row */
-const LZ={},LZT=new Map();
-function lazyS(k,v){LZ[k]=v;if(LZT.has(k))return;LZT.set(k,setTimeout(()=>{try{S(k,LZ[k])}catch(e){}delete LZ[k];LZT.delete(k)},1500))}
-function flushS(){for(const k of Object.keys(LZ)){try{S(k,LZ[k])}catch(e){}delete LZ[k]}}
-addEventListener("pagehide",flushS);addEventListener("visibilitychange",()=>{if(document.hidden)flushS()});
+
+
 const rdAll=l=>Promise.all((l||[]).map(rdOneQ));
 /* ---- warm open: past its TTL, refresh one item at a time when the browser is idle ---- */
 const WRQ=[];let WRUN=0;
@@ -345,17 +512,11 @@ const ikeyU=i=>(i.u||"")+"|"+ikey(i);
 function dedupeItems(l){const b=new Map();for(const i of l){const k=ikeyU(i),c=b.get(k);if(!c||iscore(i)>iscore(c))b.set(k,i)}return l.filter(i=>b.get(ikeyU(i))===i)}
 let RDC=S("mt:rdc")||{};
 let MDT=S("mt:mdt6")||{};
-function syncDates(){const all=[...items,...(AL.up||[]),...(AL.trend||[]),...(AL.fresh||[]),...(AL.find||[])].filter(o=>o.t=="F"&&o.d&&o.d.length==10),g=new Map();for(const o of all){const k=ikey(o),c=g.get(k);if(!c||(o.rg&&!c.rg))g.set(k,o)}
- for(const o of all){const w=g.get(ikey(o));if(w&&w!==o&&w.d!=o.d&&true){o.gd=o.gd||o.d;o.d=w.d;o.k=w.d;if(w.rg){o.rg=w.rg}}}
- if(Object.keys(MDT).length)lazyS("mt:mdt6",MDT)}
+
 function mdtFix(o){if(!o||o.t!="F"||!o.d||o.d.length!=10)return;const e=MDT[ikey(o)];if(!e||e.reg!=region()||Date.now()-e.t>12096e5||false)return;if(e.d!=o.d){o.gd=o.gd||o.d;o.d=o.k=e.d}o.rg=e.rg}
 function applyMdt(){items.forEach(mdtFix);items.sort((a,b)=>a.k<b.k?-1:a.k>b.k?1:0)}
-function rdApply(o){if(!o||o.t!="F"||!o.d||o.d.length!=10)return;const id=o.tmdb||(/^F\d+$/.test(o.id)?o.id.slice(1):0);if(!id)return;const e=RDC["v6:"+region()+":"+id];if(!e||Date.now()-e.t>864e5)return;const r=e.v;if(r&&r!=o.d){o.gd=o.gd||o.d;o.d=r;o.k=r;o.rg=e.rg||region()}else if(r)o.rg=e.rg||region()}
-async function rdOne(o){if(!o||o.t!="F"||!o.d||o.d.length!=10)return;let id=o.tmdb||(/^F\d+$/.test(o.id)?o.id.slice(1):0)||MAP[o.id]||0;
- if(!id){const q=String(o.n).replace(/\(.*?\)/g,"").trim(),y=o.d.slice(0,4);let l=[];try{l=(await tm("/search/movie",{query:q,primary_release_year:y})).results||[]}catch(e){}if(!l.length){try{l=(await tm("/search/movie",{query:q})).results||[]}catch(e){}}const b=l.find(x=>norm(x.title||x.name)==norm(q))||l[0];if(!b)return;id=b.id;MAP[o.id]=id;lazyS("mt:map",MAP)}
- const reg=region(),key="v6:"+reg+":"+id,c=RDC[key];
- if(!c||Date.now()-c.t>864e5){try{const x=regionDate(await tm("/movie/"+id+"/release_dates"),reg,o.gd||o.d);RDC[key]={v:x.d||"",rg:x.rg,t:Date.now()};const ks=Object.keys(RDC);if(ks.length>600)delete RDC[ks[0]];lazyS("mt:rdc",RDC)}catch(e){return}}
- const e=RDC[key],r=e.v;if(r&&r!=o.d){o.gd=o.gd||o.d;o.d=r;o.k=r;o.rg=e.rg||reg}else if(r)o.rg=e.rg||reg;if(r){MDT[ikey(o)]={d:r,rg:o.rg,reg,t:e.t};lazyS("mt:mdt6",MDT)}syncDates()}
+
+
 let DCH=S("mt:dchg3")||{};
 function trackChanges(){const now=Date.now();let c=0;for(const i of items){const cur=i.gd||i.k||i.d;if(!cur)continue;const r=DCH[i.id];if(!r){DCH[i.id]={d:cur,t:0};c=1;i.upd=0;continue}if(r.d!=cur){DCH[i.id]=r.d.length==10&&cur.length==10?{d:cur,t:now}:{d:cur,t:0};c=1}const t=DCH[i.id].t;i.upd=t&&now-t<=6048e5?1:0}if(c)S("mt:dchg3",DCH)}
 const qs=o=>Math.log10(1+(o.vc||0))*2+Math.log10(1+(o.pp||0)),upCmp=(x,y)=>x.d<y.d?-1:x.d>y.d?1:((x.rl||0)-(y.rl||0))||(qs(y)-qs(x))||(String(x.id)<String(y.id)?-1:String(x.id)>String(y.id)?1:0);
@@ -415,7 +576,7 @@ function tick(){const e=$("#cd");if(!e)return;const o=FIND(e.dataset.id),d=o&&o.
  if(d!=e.dataset.d){e.dataset.d=d;const a=$("#hdate");if(a&&o)a.textContent=dmy(o.d)}
  if(calDays(d)<=0){e.innerHTML='<div class="today">🎬 Out today</div>';return}const p=cdParts(d);
  e.innerHTML=[[p[0],"days"],[p[1],"hours"],[p[2],"min"],[p[3],"sec"]].map(([n,l])=>`<div><b>${pad(n)}</b><span>${l}</span></div>`).join("")}
-function heroOf(nx,sub){mdtFix(nx);ensureRegion(nx);return`<section class="hero"><small>NEXT RELEASE</small><h1>${nm(nx)}</h1><p><span id="hdate">${regionPending(nx)?`<i class="skb" style="display:inline-block;width:76px;height:14px;vertical-align:-2px"></i>`:dmy(nx.d)}</span> · ${sub}</p><div class="cd" id="cd" data-id="${esc(nx.id)}" data-d="${nx.d}"></div><a class="btn" href="${gcal(nx)}" target="_blank" rel="noopener">📅 Add to calendar</a></section>`}
+
 /* ---- trailer link + your own rating ---- */
 let DIRTY=0,RATE=S("mt:rate")||{};
 function trailerBtn(o,x){const yt=((x&&x.videos&&x.videos.results)||[]).filter(a=>a.site=="YouTube"),t=yt.find(a=>a.type=="Trailer"&&a.official)||yt.find(a=>a.type=="Trailer")||yt.find(a=>/trailer|teaser/i.test(a.type)),n=sNum(o);
@@ -429,27 +590,14 @@ function myRateHTML(o){if(isUp(o))return'<p class="dim" style="font-size:12px;ma
 function rel(i){const up=isUp(i),L=i.d.length;if(L==10){const n=calDays(i.d);return{up,t:relT(n)}}return up?{up,t:"Expected "+dmy(i.d)}:{up,t:relT(Math.round((tg(i)-new Date())/864e5))}}
 const gcal=i=>{const e=new Date(tg(i).getTime()+864e5);return"https://calendar.google.com/calendar/render?action=TEMPLATE&text="+encodeURIComponent(i.n+" (release)")+"&dates="+i.d.replace(/-/g,"")+"/"+e.getFullYear()+pad(e.getMonth()+1)+pad(e.getDate())};
 const TRIED=new Set();let RQ={},RQF=0;
-function ensureRegion(o){if(!o||o.t!="F"||!o.d||o.d.length!=10)return;const key=ikey(o);if(TRIED.has(key))return;
- try{const el=document.querySelector('.row[data-r="'+String(o.id).replace(/["\\]/g,"")+'"]');if(el){const rc=el.getBoundingClientRect();if(rc.top>innerHeight*1.7||rc.bottom<-400)return}}catch(e){}const id=o.tmdb||(/^F\d+$/.test(o.id)?o.id.slice(1):0)||MAP[o.id];if(id){const c=RDC["v6:"+region()+":"+id];if(c&&Date.now()-c.t<864e5)return}TRIED.add(key);RQ[key]=o;if(!RQF){RQF=1;requestAnimationFrame(()=>{RQF=0;flushRegion()})}}
+
 const DONE=new Set();
-function regionPending(o){if(!o||o.t!="F"||!o.d||o.d.length!=10)return false;if(typeof KEY==="function"&&!KEY())return false;const k=ikey(o);if(MDT[k]||DONE.has(k))return false;const id=o.tmdb||(/^F\d+$/.test(o.id)?o.id.slice(1):0)||MAP[o.id];if(id){const c=RDC["v6:"+region()+":"+id];if(c&&Date.now()-c.t<864e5)return false}return true}
-let PATCHT=0;
-function bdgHTML(o){const ex=o.d&&o.d.length==10,r=ex?rel(o):{up:0,t:""};return (ex?dmy(o.d):o.d?"Expected "+dmy(o.d):"Date TBA")+(r.t?` · <span class="rel${r.up?" up":""}">${r.t}</span>`:"")}
-function patchRows(){const now=Date.now();if(now-PATCHT<250)return 0;PATCHT=now;let ch=0;
- try{document.querySelectorAll(".row[data-r]").forEach(r=>{const o=REG[r.dataset.r];if(!o||r.dataset.d==o.d)return;
-   const b=r.querySelector(".bdg");
-   if(o.rg&&!r.querySelector(".tg .tag.new:nth-last-child(1)")){r.outerHTML=arow(o);ch=1;return}
-   if(b){b.innerHTML=bdgHTML(o);r.dataset.d=o.d;ch=1}else{r.outerHTML=arow(o);ch=1}})}catch(e){}
- try{const hd=document.getElementById("hdate"),cd=document.getElementById("cd");if(hd&&cd&&cd.dataset.id){const o=REG[cd.dataset.id];if(o&&cd.dataset.d!=o.d){cd.dataset.d=o.d;hd.innerHTML=dmy(o.d)}}}catch(e){}
- return ch}
-let SVT=0;
-addEventListener("scroll",()=>{clearTimeout(SVT);SVT=setTimeout(visResolve,240)},{passive:true});
-function visResolve(){try{let n=0;for(const el of document.querySelectorAll(".row[data-r]")){if(n>=6)break;const rc=el.getBoundingClientRect();if(rc.top<innerHeight*1.4&&rc.bottom>-200){const o=REG[el.dataset.r];if(o&&!TRIED.has(ikey(o))){n++;ensureRegion(o)}}}}catch(e){}}
-async function flushRegion(){const all=Object.values(RQ);RQ={};if(!all.length)return;const knownQ=i=>!!(i.tmdb||(/^F\d+$/.test(i.id)?i.id.slice(1):0)||MAP[i.id]);const l=[...all.filter(knownQ),...all.filter(i=>!knownQ(i))].slice(0,6);try{await rdAll(l)}catch(e){}l.forEach(i=>DONE.add(ikey(i)));try{applyMdt()}catch(e){}if(Object.keys(RQ).length&&!RQF){RQF=1;requestAnimationFrame(()=>{RQF=0;flushRegion()})}try{patchRows()}catch(e){}}
-function row(i){mdtFix(i);ensureRegion(i);const r=rel(i),L=i.d.length,w=W.has(i.id),x=items.indexOf(i),pend=regionPending(i);
- return`<div class="row ${i.t=="F"?"mv":"sr"}${w?" seen":""}" data-x="${x}" role="button" tabindex="0"><div class="dt">${pend?`<i class="skb" style="display:block;width:24px;height:15px;margin:0 auto 6px"></i><i class="skb" style="display:block;width:34px;height:9px;margin:0 auto"></i>`:`<b>${L==10?tg(i).getDate():"–"}</b><span>${L==4?i.d:dmy(i.d.slice(0,7))}</span>`}</div>
- <div class="mid"><h4>${nm(i)}</h4>${i.u!="M"?`<i class="tag">${UN[i.u]}</i>`:""}${REM[i.id]?'<i class="tag new">🔔</i>':""}${RATE[i.id]?`<i class="tag new">★ ${RATE[i.id]}/10</i>`:""}${i.rg?`<i class="tag new">Release date in ${esc(mkName(i.rg))}</i>`:""}${i.live?'<i class="tag new">New</i>':""}${i.upd?'<i class="tag new">Date updated</i>':""}</div>
- <div class="rt"><span class="rel${r.up?" up":""}">${pend?"":r.t}</span>${(r.up&&!pend)?(L==10?`<a href="${gcal(i)}" target="_blank" rel="noopener" title="Add to calendar" aria-label="Add to calendar: ${esc(i.n)}">📅</a>`:""):`<button class="chk${w?" on":""}" data-w="${x}" title="Mark watched" aria-label="Mark watched: ${esc(i.n)}" aria-pressed="${w?"true":"false"}">✓</button>`}</div></div>`}
+
+
+
+
+
+
 function stats(){const rl=items.filter(i=>i.u=="M"&&!isUp(i)),w=rl.filter(i=>W.has(i.id)).length,p=rl.length?w/rl.length:0,C=2*Math.PI*44;
  const bars=[1,2,3,4,5,6].map(n=>{const a=rl.filter(i=>i.p==n),b=a.filter(i=>W.has(i.id)).length;return a.length?`<div class="bar"><span>Phase ${n}</span><i style="--v:${b/a.length*100}%"></i><em>${b}/${a.length}</em></div>`:""}).join("");
  return`<section class="stats"><svg viewBox="0 0 100 100" class="ring"><circle cx="50" cy="50" r="44" class="r0"/><circle cx="50" cy="50" r="44" class="r1" stroke-dasharray="${C}" stroke-dashoffset="${C*(1-p)}"/><text x="50" y="57" text-anchor="middle">${Math.round(p*100)}%</text></svg>
@@ -476,12 +624,7 @@ const agoT=t=>{const a=Date.now()-t;return a<36e5?"just now":a<864e5?Math.round(
 const RN=["direct","corsproxy","codetabs","allorigins","thingproxy"],PX=[u=>u,u=>"https://corsproxy.io/?"+encodeURIComponent(u),u=>"https://api.codetabs.com/v1/proxy?quest="+encodeURIComponent(u),u=>"https://api.allorigins.win/raw?url="+encodeURIComponent(u),u=>"https://thingproxy.freeboard.io/fetch/"+u];
 let ROUTES=S("mt:routes")||{},LASTERR="",FRESH=0,STALE=0,ACT=0;const WQ=[];
 /* Tries the route that worked last time for each site first (so it is fast), then the others. */
-let RGATE=null;
-async function fetchNoVpn(url,headers){const host=new URL(url).host;
- if(!ROUTES[host]&&RGATE){try{await RGATE}catch(e){}}
- const p=_fetchRoute(url,headers);
- if(!ROUTES[host]){const g=p.then(()=>{},()=>{});RGATE=g;g.then(()=>{if(RGATE===g)RGATE=null})}
- return p}
+
 async function _fetchRoute(url,headers){const host=new URL(url).host,first=ROUTES[host]||0,order=[first,...PX.map((_,i)=>i).filter(i=>i!=first)],errs=[];
  for(const i of order){pfReq();try{const r=await fetch(PX[i](url),{headers,signal:AbortSignal.timeout?AbortSignal.timeout(i==0?5000:9000):undefined});
    if(r.ok){if(ROUTES[host]!=i){ROUTES[host]=i;S("mt:routes",ROUTES)}LASTERR="";return r}
@@ -503,7 +646,7 @@ async function tm(path,p={}){const key=KEY();if(!key)throw new Error("no key");
  if(c&&!tm.force&&age<6048e5){warmRefresh(ck,u,h,nc,path,c);return c.d}
  try{return await net(u,h,ck,nc,path)}catch(e){if(c){STALE=1;return c.d}throw e}}
 /* seasons/progress details: after first paint, not before */
-function seasonsLater(sh){if(!sh||!sh.results||!sh.results.length)return;idle(()=>{Promise.all(sh.results.slice(0,15).map(r=>tm("/tv/"+r.id).catch(()=>null))).then(d=>{const l=d.filter(Boolean);if(!l.length)return;try{items=applySeasons(items,l,todayS());applyMdt();syncDates();patchRows()}catch(e){}}).catch(()=>{})},3000)}
+
 function prune(){for(const k of Object.keys(localStorage))if(k.startsWith("mt:c:")||k.startsWith("mt:c2:")||(k.startsWith("mt:o:")||k.startsWith("mt:o2:"))){try{if(Date.now()-JSON.parse(localStorage.getItem(k)).t>6048e5)localStorage.removeItem(k)}catch(e){localStorage.removeItem(k)}}}
 /*MERGE*/
 const JUNK=/assembled|legends|special look|making of|behind the/i;
@@ -525,13 +668,9 @@ async function loadTrend(){const d=(p,c,e)=>tm(p,{with_original_language:"en",wi
 /* ---- views ---- */
 const heroPick=()=>items.find(i=>isUp(i)&&i.u=="M"&&i.d.length==10&&!junkT(i.n))||items.find(i=>isUp(i)&&!junkT(i.n));
 function hero(){const nx=heroPick();return nx?heroOf(nx,UN[nx.u]+(nx.p?" · Phase "+nx.p:"")+(nx.rg?" · Release date in "+mkName(nx.rg):"")):""}
-function arow(i){mdtFix(i);REG[i.id]=i;const L=LST[i.id]||{},ex=i.d&&i.d.length==10,r=ex?rel(i):{up:0,t:""},yr=i.d?i.d.slice(0,4):"",bs=String(i.id).replace(/^S(\d+)s\d+$/,"S$1"),ns=i.s>=2&&bs!=i.id&&LST[bs]&&(LST[bs].w||LST[bs].s);
- return`<div class="row ac ${i.t=="F"?"mv":"sr"}" data-r="${i.id}" data-d="${i.d}" role="button" tabindex="0">${i.img?`<img class="th" loading="lazy" fetchpriority="low" width="46" height="68" alt="" src="${IMG(i.img,"w92")}" data-tp="${i.img}" data-sz="w92" decoding="async">`:'<div class="th"></div>'}<div class="mid"><div class="bdg${r.up?" up":""}">${ex?dmy(i.d):i.d?"Expected "+dmy(i.d):"Date TBA"}${r.t?` · <span class="rel${r.up?" up":""}">${r.t}</span>`:""}</div><h4 dir="auto">${nm(i)}</h4><div class="tg"><i class="tag">${i.t=="F"?"Movie":"Series"}</i>${yr?`<i class="tag">${yr}</i>`:""}${i.t=="S"&&pidOf(i)&&epCount(pidOf(i))?`<i class="tag new">${epProg(pidOf(i))}</i>`:""}${ns?'<i class="tag new">New season · in My List</i>':""}${REM[i.id]?'<i class="tag new">🔔</i>':""}${RATE[i.id]?`<i class="tag new">★ ${RATE[i.id]}/10</i>`:""}${i.rg?`<i class="tag new">Release date in ${esc(mkName(i.rg))}</i>`:ex&&i.d>=todayS()?'<i class="tag">Global date</i>':""}</div><p class="ov" dir="auto">${esc(i.ov)}</p><div class="acts">${r.up&&ex?`<a href="${gcal(i)}" target="_blank" rel="noopener" title="Add to calendar" aria-label="Add to calendar: ${esc(i.n)}">📅</a>`:""}<button class="chk${L.w?" on":""}" data-a="w:${i.id}" title="Watchlist" aria-label="Watchlist: ${esc(i.n)}" aria-pressed="${L.w?"true":"false"}">★</button><button class="chk${L.s?" on":""}" data-a="s:${i.id}" title="Watched" aria-label="Watched: ${esc(i.n)}" aria-pressed="${L.s?"true":"false"}">✓</button></div></div></div>`}
+
 const note=()=>KEY()?"":S("mt:nk")?"":`<div class="note"><span>Add a free TMDB key in ⚙ settings to get live updates every day.</span><button id="nkx" aria-label="Dismiss">✕</button></div>`;
-function marvelView(v){applyMdt();const up=items.filter(isUp),rl=items.filter(i=>!isUp(i)).reverse();
- if(v=="m-up")return`<h3>Upcoming timeline</h3><p class="dim" style="margin-bottom:10px">What’s next, soonest first. Dates can change; tap 📅 to add one to your calendar. Released titles are in Library.</p>${legend()}${groupRows(up,row)}`;
- if(v=="m-lib")return`<h3>Library</h3><p class="dim" style="margin-bottom:10px">Every title already released. Search, filter by universe or phase, and tick what you’ve watched. Upcoming titles are in Upcoming.</p><div class="ordseg" style="display:flex;gap:8px;margin-bottom:10px"><button class="chip${ORD=="rel"?" on":""}" data-ord="rel" aria-pressed="${ORD=="rel"?"true":"false"}">Release order</button><button class="chip${ORD=="story"?" on":""}" data-ord="story" aria-pressed="${ORD=="story"?"true":"false"}">Story order</button></div>${ORD=="story"?'<p class="dim" style="font-size:12px;margin:-2px 0 10px">Story order covers MCU films only; everything else follows in release order.</p>':""}<div class="filters"><input class="in" id="q" placeholder="Search titles" value="${esc(F.q)}"></div><div id="lf">${libFilters()}</div>${legend()}<div id="list"></div>`;
- return note()+hero()+weekSec()+`<h3>Coming up</h3>${up.filter(i=>{const h=heroPick();return !h||ikey(i)!==ikey(h)}).slice(0,6).map(row).join("")}${stats()}<h3>Recently released</h3>${rl.filter(i=>i.u=="M").slice(0,5).map(row).join("")}`}
+
 const setup=()=>`<section class="setup"><h3>Daily live updates (free, one time)</h3><ol><li>Make a free account at <a href="https://www.themoviedb.org/signup" target="_blank" rel="noopener">themoviedb.org</a>.</li><li>Open <a href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">Settings → API</a>, request a key (choose Developer, personal use) and copy the <b>API Key</b> (the shorter one; it works better on restricted networks).</li><li>Paste it here. It stays on this device only.</li></ol><div class="filters"><input class="in" id="key" placeholder="Paste your TMDB token or key" value="${esc(mask(KEY()))}" autocomplete="off" spellcheck="false" autocapitalize="off"><button class="chip on" id="savekey">Save &amp; connect</button>${KEY()?'<button class="chip" id="clrkey">Clear</button>':""}</div><p class="dim" id="keymsg"></p></section>`;
 /* ---- install on this device ---- */
 let DEFER=null;const hinst=()=>{const b=$("#hinst");if(b)b.hidden=!DEFER};
@@ -569,10 +708,7 @@ function regionDate(rd,reg,g){const R=(rd&&rd.results)||[],MENA=["EG","SA","AE",
  if(!d){rg="US";d=pick("US")}
  return{d:d||null,rg:rg}}
 /*ENDREGION*/
-async function regionPass(){const reg=region(),t=todayS();
- const f=items.filter(i=>i.t=="F"&&i.d&&i.d.length==10);const needQ=i=>{const id=i.tmdb||(/^F\d+$/.test(i.id)?i.id.slice(1):0)||MAP[i.id];if(!id)return true;const c=RDC["v6:"+reg+":"+id];return !c||Date.now()-c.t>864e5};const un=f.filter(needQ);const ord=[...un.filter(i=>i.d>t),...un.filter(i=>i.d<=t).sort((a,b)=>a.d<b.d?1:a.d>b.d?-1:0)];
- await rdAll(ord.slice(0,8));syncDates();
- items.sort((a,b)=>a.k<b.k?-1:a.k>b.k?1:0)}
+
 const regionNote=()=>`Cinema dates differ by country. Upcoming Marvel movies use this country’s date when it’s available. Now: ${region()}.`;
 const regionSec=()=>`<section class="setup"><h3>Release dates for your country</h3><p class="dim" id="regn" style="font-size:13px;margin-bottom:8px">${regionNote()}</p><select class="in" id="region">${REGIONS.map(([c,n])=>`<option value="${c}"${(S("mt:region")||"auto")==c?" selected":""}>${n}</option>`).join("")}</select></section>`;
 /* ---- swipe down to refresh the data (no page reload, no welcome animation) ---- */
@@ -692,7 +828,7 @@ async function bkRestore(f){const txt=await f.text();let j;try{j=JSON.parse(txt)
  return"Restored "+bkSay(c)+".";
 }
 const setView=()=>`<div class="sethead"><button class="back" id="setback" aria-label="Back">←</button><h2>Settings</h2></div>`+themeSec()+regionSec()+yirSec()+notifSec()+installSec()+`<section class="setup"><h3>Data</h3><div class="filters"><button class="chip" id="refnow">Refresh now</button>${KEY()?`<button class="chip" id="rmkey">Remove key</button>`:""}<button class="chip" id="rmdata">Reset my lists</button></div><div class="filters" style="margin-top:8px"><button class="chip" id="bkexport">Export my data</button><button class="chip" id="bkimport">Restore from file</button></div><input type="file" id="bkfile" accept="application/json,.json" hidden><p class="dim" id="datamsg" role="status" aria-live="polite" style="margin-top:8px;font-size:12px"></p><p class="dim" style="font-size:12px">A backup is one JSON file with your watchlist, lists, ratings, reminders and settings. It never includes your TMDB or OMDb keys.</p><p class="dim" style="margin-top:8px;font-size:12px">This product uses the TMDB API but is not endorsed or certified by TMDB. Marvel titles also come from a built-in list, so that section works without a key.</p></section>`+advSec()+aboutSec();
-const APPV="9.5.4";const aboutSec=()=>`<section class="setup"><h3>About</h3><p class="dim">Harry’s Chamber · version ${APPV}</p><h4 style="margin-top:10px">What’s new</h4><ul class="dim" style="padding-left:18px;font-size:13px"><li>Skeleton loading screens, so lists never flash empty</li><li>Story order and “Where to watch” in the detail sheet</li><li>Steadier Upcoming ranking and a single status line</li><li>Region-matched release dates and clearer news</li></ul></section>`;
+const APPV="9.5.5";const aboutSec=()=>`<section class="setup"><h3>About</h3><p class="dim">Harry’s Chamber · version ${APPV}</p><h4 style="margin-top:10px">What’s new</h4><ul class="dim" style="padding-left:18px;font-size:13px"><li>Skeleton loading screens, so lists never flash empty</li><li>Story order and “Where to watch” in the detail sheet</li><li>Steadier Upcoming ranking and a single status line</li><li>Region-matched release dates and clearer news</li></ul></section>`;
 let ADVO=0;const advSec=()=>`<details class="setup adv" id="adv"${ADVO?" open":""}><summary>Advanced</summary>${setup()+omdbSec()+mdbSec()+connSec()}</details>`;
 addEventListener("toggle",e=>{if(e.target.id=="adv")ADVO=e.target.open},true);
 async function allView(v){if(v=="a-list")return aList();if(!KEY())return setup();
@@ -793,8 +929,7 @@ function bellBox(o){const R=REM[o.id],p="Notification"in window?Notification.per
  hint=p=="unsupported"?"This browser doesn’t support notifications.":p=="denied"?"Notifications are blocked. Allow them in your browser’s site settings.":!o.d||o.d.length!=10?"No exact date yet. You’ll be told when one is announced.":p=="default"?"You’ll be asked to allow notifications.":"";
  return`<div class="bell">${[[0,"On release day"],[1,"1 day before"],[7,"1 week before"]].map(([n,l])=>`<button class="chip${R&&R.off.includes(n)?" on":""}" data-off="${n}">${l}</button>`).join("")}${R?'<button class="chip" data-off="x">Remove</button>':""}<p class="dim" style="font-size:12px;margin-top:4px">${hint}</p></div>`}
 async function openInfo(o,noPush){if(!SH.classList.contains("on"))LASTRET=document.activeElement;if(!noPush)HIST.push({t:"title",o});CUR=o;SH.classList.add("on");document.body.style.overflow="hidden";const tok=++SHV,box=$("#sbox");let x=null,st=KEY()?"load":"nokey";box.innerHTML=sheetHTML(o,null,st);box.scrollTop=0;const cb=SH.querySelector("#sclose");if(cb)try{cb.focus({preventScroll:true})}catch(e){}
- if(KEY()){try{const d0=o.d;await rdOne(o);if(o.d!=d0)document.querySelectorAll(".row[data-r]").forEach(r=>{if(r.dataset.r==o.id)r.outerHTML=arow(o)});x=await det(o);st=x?"ok":"fail";if(x){const gn=(x.genres||[]).map(g=>g.name);if(gn.length&&String(GEN[o.id]||"")!=String(gn)){GEN[o.id]=gn;S("mt:gen",GEN)}const rt=x.runtime||(x.episode_run_time&&x.episode_run_time[0]);if(rt&&RUN[o.id]!=rt){RUN[o.id]=rt;S("mt:run",RUN)}if(o.n&&RATEN[o.id]!=o.n){RATEN[o.id]=o.n;S("mt:raten",RATEN)}}}catch(e){st="fail"}if(tok===SHV&&SH.classList.contains("on")){const bb=$("#bellbox").innerHTML;box.innerHTML=sheetHTML(o,x,st)+'<div id="wp"></div>';$("#bellbox").innerHTML=bb;loadRates(o,x);loadWP(o,x)}}}
-const wpHTML=d=>{const f=[...new Map(["flatrate","free","ads"].flatMap(k=>(d&&d[k])||[]).map(p=>[p.provider_id,p])).values()];if(!f.length)return'<h3>Where to watch</h3><p class="dim">Not on a streaming service in Egypt yet</p>';
+ if(KEY()){try{await rdOneQ(o);rdDone([o]);x=await det(o);st=x?"ok":"fail";if(x){const gn=(x.genres||[]).map(g=>g.name);if(gn.length&&String(GEN[o.id]||"")!=String(gn)){GEN[o.id]=gn;S("mt:gen",GEN)}const rt=x.runtime||(x.episode_run_time&&x.episode_run_time[0]);if(rt&&RUN[o.id]!=rt){RUN[o.id]=rt;S("mt:run",RUN)}if(o.n&&RATEN[o.id]!=o.n){RATEN[o.id]=o.n;S("mt:raten",RATEN)}}}catch(e){st="fail"}if(tok===SHV&&SH.classList.contains("on")){const bb=$("#bellbox").innerHTML;box.innerHTML=sheetHTML(o,x,st)+'<div id="wp"></div>';$("#bellbox").innerHTML=bb;loadRates(o,x);loadWP(o,x)}}}const wpHTML=d=>{const f=[...new Map(["flatrate","free","ads"].flatMap(k=>(d&&d[k])||[]).map(p=>[p.provider_id,p])).values()];if(!f.length)return'<h3>Where to watch</h3><p class="dim">Not on a streaming service in Egypt yet</p>';
  return`<h3>Where to watch</h3><div class="wprow">${[...f].sort((a,b)=>(a.display_priority||99)-(b.display_priority||99)).map(p=>`<span class="wpp"><img src="${IMG(p.logo_path,"w92")}" alt="" style="height:24px;width:auto;border-radius:6px"><span>${esc(p.provider_name)}</span></span>`).join("")}</div>`};
 async function loadWP(o,x){const E=()=>CUR===o?$("#wp"):null;if(!E())return;const id=(x&&x.id)||o.tmdb||(/^[FS](\d+)/.exec(o.id)||[])[1];if(!id){E().innerHTML='<h3>Where to watch</h3><p class="dim">Couldn’t match this title on TMDB.</p>';return}const ty=o.t=="F"?"movie":"tv",k="mt:wp:"+ty+id;let c=S(k);
  if(!c||Date.now()-c.t>6048e5){if(E())E().innerHTML='<h3>Where to watch</h3><p class="dim">Checking…</p>';try{const r=await tm("/"+ty+"/"+id+"/watch/providers");c={t:Date.now(),d:(r&&r.results&&r.results.EG)||null};S(k,c)}catch(e){if(E())E().innerHTML='<h3>Where to watch</h3><p class="dim">Couldn’t load this right now.</p>';return}}
@@ -846,19 +981,19 @@ const notifSec=()=>{const p="Notification"in window?Notification.permission:"uns
 const CC=["US","GB"];
 const enOK=(r,t)=>(!r.original_language||r.original_language=="en")&&(t!="S"||!r.origin_country||!r.origin_country.length||r.origin_country.some(c=>CC.includes(c)));
 async function loadUp(){const m=(p,c,e)=>tm(p,{sort_by:"popularity.desc",include_adult:"false",with_original_language:"en",with_origin_country:c,...e}),mv={"primary_release_date.gte":off(0),"primary_release_date.lte":off(730)},tq={"first_air_date.gte":off(0),"first_air_date.lte":off(730)},map=new Map();
- const job=(t,f)=>async()=>{try{const x=await f();x.results.filter(r=>okU(r,t)).forEach(r=>{const o=cv(r,t);o.mu=isMusicOnly(r.genre_ids)?1:0;o.vc=r.vote_count||0;o.rl=(r.genre_ids||[]).some(g=>g==10764||g==10767)?1:0;o.pp=r.popularity||0;o.q=o.pp>=10||(r.vote_count||0)>=30?1:0;if(t=="S")o.s=1;rdApply(o);if(o.d&&!map.has(o.id)){map.set(o.id,fuzz(o));if(t=="F")rest.push(()=>rdOne(o))}})}catch(e){}},first=[],rest=[];
+ const job=(t,f)=>async()=>{try{const x=await f();x.results.filter(r=>okU(r,t)).forEach(r=>{const o=cv(r,t);o.mu=isMusicOnly(r.genre_ids)?1:0;o.vc=r.vote_count||0;o.rl=(r.genre_ids||[]).some(g=>g==10764||g==10767)?1:0;o.pp=r.popularity||0;o.q=o.pp>=10||(r.vote_count||0)>=30?1:0;if(t=="S")o.s=1;rdApply(o);if(o.d&&!map.has(o.id))map.set(o.id,fuzz(o))})}catch(e){}},first=[],rest=[];
  for(const c of CC)for(let p=1;p<=(c=="US"?5:3);p++){const a=job("F",()=>m("/discover/movie",c,{...mv,page:p})),b=job("S",()=>m("/discover/tv",c,{...tq,page:p}));if(p==1)first.push(a,b);else rest.push(a,b)}
  const sort=()=>{const mk=new Set(items.filter(isUp).map(ikey));return dedupe([...map.values()].filter(o=>!mk.has(ikey(o))&&!junkT(o.n)&&!o.mu&&keepUp(o)).sort(upCmp))};
  const seasonJob=c=>async()=>{try{const x=await m("/discover/tv",c,{"air_date.gte":off(0),"air_date.lte":off(365),page:1}),t0=todayS();
    for(const r of x.results.filter(r=>r.first_air_date&&r.first_air_date<t0&&enOK(r,"S")&&!junkT(r.name)).slice(0,20))rest.push(async()=>{try{const d=await tm("/tv/"+r.id),o=seasonItem(d,t0);if(o&&!map.has(o.id)){o.q=1;o.pp=d.popularity||0;o.vc=d.vote_count||0;map.set(o.id,o)}}catch(e){}})}catch(e){}};
  for(const c of CC)rest.push(seasonJob(c));
- await Promise.all(first.map(f=>f()));if(!map.size)throw new Error("no data");{const w=sort().filter(o=>o.t=="F"&&o.d.length==10&&o.d>=todayS()).slice(0,U12);await rdAll(w)}
+ await Promise.all(first.map(f=>f()));if(!map.size)throw new Error("no data");
+ if(location.hash=="#a-up"){const w=sort().filter(o=>o.t=="F"&&o.d.length==10&&o.d>=todayS()).slice(0,U12);await rdAll(w);rdDone(w)}
  AL.up=sort();AL.v=1;AL.loading=true;
- idle(()=>{const a=sort().filter(o=>o.t=="F"&&o.d.length==10&&o.d>=todayS()).slice(U12,U30);if(!a.length)return;rdAll(a).then(()=>{upPatch();pfScan()})},1500);
- (async()=>{let k=0;await Promise.all([0,1,2].map(async()=>{while(k<rest.length){await rest[k++]();AL.up=sort();AL.v++;upMeta();upPatch()}}));AL.loading=false;upMeta();if(location.hash=="#a-up"&&$("#ul")){const y=scrollY;$("#ah").innerHTML=upHero();aUpList();scrollTo(0,y);tick()}})();
+ (async()=>{let k=0,n=0;await Promise.all([0,1,2].map(async()=>{while(k<rest.length){await rest[k++]();if(++n%8==0){AL.up=sort();AL.v++;upMeta()}}}));AL.up=sort();AL.v++;AL.loading=false;upMeta();if(location.hash=="#a-up"&&$("#ul")){const y=scrollY;$("#ah").innerHTML=upHero();aUpList();scrollTo(0,y);tick()}})();
  return AL.up}
 const upFiltered=()=>{const t=todayS();return AL.up.filter(i=>(!F.at||(F.at=="A"?i.a:F.at=="F"?i.t=="F"&&!i.a:i.t=="S"&&!i.a))&&i.d>=t)};
-function upPatch(){let ch=0;document.querySelectorAll("#ul .row[data-r]").forEach(r=>{const o=REG[r.dataset.r];if(o&&r.dataset.d!=o.d){r.outerHTML=arow(o);ch=1}});if(ch&&$("#ah")&&location.hash=="#a-up"){$("#ah").innerHTML=upHero();tick()}return ch}
+
 function upMeta(){if(!$("#ucount")||!AL.up)return;const a=upList(),n=AL.show||U12;$("#ucount").textContent=Math.min(n,a.length)+" of "+a.length+" upcoming titles"+(AL.loading?" · loading more…":"");const b=$("#more");if(b){const st=AL.show||U12,rm=Math.max(0,a.length-(st>=U30?n:U30));b.hidden=st<U30||rm<=0;b.textContent="Show more ("+rm+" more)"}}
 const upChips=()=>chip("at","","All")+chip("at","F","Movies")+chip("at","S","Series");
 const upHeroItem=()=>upFiltered().find(i=>i.d.length==10&&i.d>=todayS()&&!junkT(i.n));
@@ -886,12 +1021,7 @@ function aShell(v){if(!KEY())return null;
  if(v=="a-find")return AL.trend?null:aFindSk();
  return null}
 const aList=()=>{const v=Object.values(LST),w=v.filter(x=>x.w&&!x.s).sort(byRel),s=v.filter(x=>x.s);return`<h3>Watchlist</h3><div id="lw" class="lst" data-e="Tap ★ on any title to save it here.">${w.map(arow).join("")}</div><h3>Watched</h3><div id="ls" class="lst" data-e="Nothing marked watched yet.">${s.map(arow).join("")}</div>`};
-async function refresh(){if(tm.force)AL={};if(!KEY())return;prune();
- try{const q=(p,e)=>tm(p,{with_companies:"420|7505",without_genres:"99",...e}),mo={sort_by:"primary_release_date.asc","primary_release_date.gte":off(-30)},to={sort_by:"first_air_date.asc","first_air_date.gte":off(-30)};
-  const[a,b,c,d]=await Promise.all([q("/discover/movie",{...mo,page:1}),q("/discover/movie",{...mo,page:2}),q("/discover/tv",{...to,page:1}),q("/discover/tv",{...to,page:2})]);
-  const t0=todayS(),it=mergeMarvel(BASE,[...a.results,...b.results],[...c.results,...d.results],t0);items=it;
-  let sh=null;try{sh=await q("/discover/tv",{"air_date.gte":off(0),"air_date.lte":off(730),sort_by:"popularity.desc"})}catch(e){}
-  items=it;await regionPass();seasonsLater(sh);applyMdt();items=dedupeItems(items).map(fuzz);trackChanges()}catch(e){}}
+
 async function render(){const tok=++RT,v=location.hash.slice(1)||"m-home";if(v!="set")LS=v[0]=="a"?"a":"m";
  $("#nav").innerHTML=NAV[LS].map(([id,ic,l])=>`<a href="#${id}" class="${id==v?"on":""}"${id==v?' aria-current="page"':""}><b>${ic}</b>${l}</a>`).join("");
  document.querySelectorAll(".pills button").forEach(b=>{const on=v!="set"&&b.dataset.sec==LS;b.classList.toggle("on",on);if(on)b.setAttribute("aria-current","true");else b.removeAttribute("aria-current")});
