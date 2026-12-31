@@ -142,6 +142,7 @@ header .gear{width:44px;height:44px;font-size:20px;display:flex;align-items:cent
 .epn{font-weight:700;font-size:12px;color:var(--dim);min-width:34px}
 .ept{flex:1;min-width:0;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ep .chk{width:44px;height:44px;flex:none}
+.epd{font-size:12px;color:var(--dim);white-space:nowrap}.epd.up{color:var(--ac);font-weight:700}
 .castlist{display:flex;flex-wrap:wrap;gap:6px}
 .perhead{display:flex;gap:14px;align-items:flex-start;margin-bottom:6px}
 .perimg{width:92px;height:138px;border-radius:12px;object-fit:cover;background:var(--bd);flex:none}
@@ -750,7 +751,7 @@ function epsBlock(o,x){if(o.t!="S")return"";
  if(tot&&EPC[pid]!=tot){EPC[pid]=tot;S("mt:epc",EPC)}
  const w=epCount(pid);
  return`<h3>Episodes</h3>${tot?`<p class="dim" style="font-size:12px;margin:-4px 0 8px">${w} of ${tot} watched</p>`:""}<div class="eps" data-pid="${pid}">${ss.length?ss.map(z=>`<div class="se"><button class="chip seh" data-sn="${z.season_number}" aria-expanded="false">Season ${z.season_number}${z.episode_count?` · ${epCountS(pid,z.season_number)} of ${z.episode_count}`:""}</button><div class="sel" id="sel-${z.season_number}" hidden></div></div>`).join(""):'<p class="dim">No seasons listed yet.</p>'}</div>`}
-function epRowHTML(pid,sn,e){const on=epOn(pid,sn,e.n);return`<div class="ep"><span class="epn">E${e.n}</span><span class="ept">${esc(e.nm||"Episode "+e.n)}</span><button class="chk${on?" on":""}" data-ep="${sn}:${e.n}" data-pid="${pid}" aria-label="Episode ${e.n}${e.nm?": "+esc(e.nm):""}" aria-pressed="${on?"true":"false"}">✓</button></div>`}
+function epRowHTML(pid,sn,e){const on=epOn(pid,sn,e.n),up=e.air&&e.air>iso(new Date());return`<div class="ep"><span class="epn">E${e.n}</span><span class="ept">${esc(e.nm||"Episode "+e.n)}</span><span class="epd${up?" up":""}">${e.air?dmy(e.air):"Date TBA"}</span><button class="chk${on?" on":""}" data-ep="${sn}:${e.n}" data-pid="${pid}" aria-label="Episode ${e.n}${e.nm?": "+esc(e.nm):""}" aria-pressed="${on?"true":"false"}">✓</button></div>`}
 function epRefresh(pid,sn){const box=document.querySelector('.eps[data-pid="'+pid+'"]');if(!box)return;
  const btn=box.querySelector('.seh[data-sn="'+sn+'"]');
  if(btn){const cnt=btn.dataset.cnt||0;btn.innerHTML="Season "+sn+(cnt?" · "+epCountS(pid,sn)+" of "+cnt:" · "+epCountS(pid,sn)+" watched")}
